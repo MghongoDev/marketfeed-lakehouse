@@ -59,27 +59,44 @@ class EquiblesClient:
             self.reset = reset
 
 
-def insider_pages(client, ticker, start, end, limit=500):
+def _pages(client, path, base_params, limit):
     if not 1 <= limit <= 500:
         raise ValueError("limit must be between 1 and 500")
-    for label, value in (("ticker", ticker), ("start", start), ("end", end)):
-        if not value:
-            raise ValueError(f"{label} must not be empty")
 
     offset = 0
     while True:
-        response = client.get(
-            f"/stocks/{ticker}/insider-transactions",
-            startDate=start,
-            endDate=end,
-            limit=limit,
-            offset=offset,
-        )
+        response = client.get(path, **base_params, limit=limit, offset=offset)
         yield offset, response
         body = response.json()
         if not body.get("meta", {}).get("hasMore") or not body.get("data"):
             return
         offset += limit
+
+
+def insider_pages(client, ticker, start, end, limit=500):
+    for label, value in (("ticker", ticker), ("start", start), ("end", end)):
+        if not value:
+            raise ValueError(f"{label} must not be empty")
+    path = f"/stocks/{ticker}/insider-transactions"
+    yield from _pages(
+        client, path, {"startDate": start, "endDate": end}, limit
+    )
+
+
+def price_pages(client, ticker, start, end, limit=500):
+    for label, value in (("ticker", ticker), ("start", start), ("end", end)):
+        if not value:
+            raise ValueError(f"{label} must not be empty")
+    path = f"/stocks/{ticker}/prices"
+    yield from _pages(
+        client, path, {"startDate": start, "endDate": end}, limit
+    )
+
+
+def split_pages(client, ticker, limit=500):
+    if not ticker:
+        raise ValueError("ticker must not be empty")
+    yield from _pages(client, f"/stocks/{ticker}/splits", {}, limit)
 
 
 def get_api_key() -> str:

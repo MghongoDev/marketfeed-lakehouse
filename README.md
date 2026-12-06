@@ -129,6 +129,9 @@ Visit http://localhost:8081 to explore the interactive lineage graph and model d
 ### Bronze Tables (Raw)
 - `daily_prices_raw`: one row per API response with a JSON blob and ingestion metadata
 - `fred_series_raw`: one row per FRED series pull
+- `equibles_insider_raw`: one row per insider page, with the JSON text and request context
+- `equibles_prices_raw`: one row per price page, re-pulled in full each week
+- `equibles_splits_raw`: one row per split response
 
 ### Silver Tables (Cleaned)
 - `stg_stock_prices`: one row per (ticker, trade_date)

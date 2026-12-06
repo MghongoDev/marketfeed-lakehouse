@@ -1,14 +1,12 @@
 """Land Equibles insider pages in bronze. See docs/adr/0002-write-once-bronze.md."""
 import argparse
-import hashlib
-import io
 import json
 from datetime import date, datetime, timezone
 
-import pandas as pd
 from dotenv import load_dotenv
 
 from ingestion.equibles import EquiblesClient, get_api_key, insider_pages
+from ingestion.equibles_landing import land_page, make_run_id, utc_timestamp
 from ingestion.object_store import build_store
 
 
@@ -18,48 +16,31 @@ DEFAULT_TICKERS = [
 ]
 
 
-def make_run_id(ticker, start, end):
-    raw = f"{ticker}|{start}|{end}".encode("utf-8")
-    return hashlib.sha1(raw).hexdigest()[:12]
-
-
 def pull_insider_pages(client, store, ticker, start, end, ingest_date, limit=500):
     run_id = make_run_id(ticker, start, end)
-    partition = str(ingest_date)
-    fetched_at = datetime.now(timezone.utc).isoformat()
+    fetched_at = utc_timestamp()
     pages = 0
     rows = 0
     new_files = 0
 
     for offset, response in insider_pages(client, ticker, start, end, limit):
         pages += 1
-        body = response.text
         payload = response.json()
         rows += len(payload.get("data", []))
-        meta = payload.get("meta", {})
-        record = {
-            "source": "equibles",
-            "endpoint": "insider-transactions",
-            "ticker": ticker,
-            "request_start_date": str(start),
-            "request_end_date": str(end),
-            "request_offset": offset,
-            "has_more": bool(meta.get("hasMore")),
-            "http_status": response.status_code,
-            "rate_limit_remaining": client.remaining,
-            "run_id": run_id,
-            "ingested_at": fetched_at,
-            "payload_sha256": hashlib.sha256(body.encode("utf-8")).hexdigest(),
-            "payload": body,
-        }
-        key = (
-            f"equibles_insider_raw/ingest_date={partition}/"
-            f"{ticker}_{run_id}_{offset:06d}.parquet"
+        _, created = land_page(
+            store, client, response,
+            table="equibles_insider_raw",
+            endpoint="insider-transactions",
+            ticker=ticker,
+            start=start,
+            end=end,
+            offset=offset,
+            has_more=payload.get("meta", {}).get("hasMore"),
+            run_id=run_id,
+            ingest_date=ingest_date,
+            fetched_at=fetched_at,
         )
-        buffer = io.BytesIO()
-        pd.DataFrame([record]).to_parquet(buffer, index=False)
-        if store.put_if_absent(key, buffer.getvalue()):
-            new_files += 1
+        new_files += int(created)
 
     return {
         "ticker": ticker,
