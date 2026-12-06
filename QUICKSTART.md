@@ -12,7 +12,7 @@ This guide walks you through running the complete pipeline from scratch.
 
 ```bash
 # Activate virtual environment
-source venv/bin/activate
+source .venv/bin/activate
 
 # Verify dependencies are installed
 python -c "import pandas, duckdb, requests; print('✓ Core dependencies installed')"
@@ -197,7 +197,7 @@ Run the ingestion scripts first (Step 3)
 Run `dbt run` to create the DuckDB database
 
 ### "Module not found"
-Activate venv: `source venv/bin/activate`
+Activate venv: `source .venv/bin/activate`
 
 ## Next Steps
 

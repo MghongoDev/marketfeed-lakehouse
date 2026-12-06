@@ -13,7 +13,7 @@ Regenerate the diagram with `python scripts/generate_architecture_diagram.py` (r
 `README.md` is the entry point. The rest of the documentation is split by what the reader wants to do.
 
 - [GLOSSARY.md](GLOSSARY.md) defines the words used in code and docs.
-- `docs/tutorials/` teaches the pipeline from a clean checkout.
+- [docs/tutorials/](docs/tutorials/) teaches the pipeline from a clean checkout.
 - `docs/how-to/` gives recipes for one task, such as adding a source.
 - `docs/reference/` holds configuration and schema facts that change with the code.
 - `docs/explanation/` holds limits, terms and the [cost model](docs/explanation/cost-model.md).
@@ -103,8 +103,8 @@ git clone <repo-url>
 cd marketfeed_lakehouse
 
 # Set up Python environment
-python3 -m venv venv
-source venv/bin/activate
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 
 # Configure environment
@@ -264,9 +264,11 @@ marketfeed_lakehouse/
 │   ├── seeds/                # Company metadata CSV
 │   └── snapshots/            # SCD Type 2 company snapshot
 ├── docs/data_model.md        # Data model reference
+├── docs/tutorials/           # Learning-oriented walkthroughs
 ├── docs/how-to/              # Task recipes, including the stack and store switching
 ├── docs/reference/           # Configuration and object store reference
 ├── docs/explanation/         # Equibles terms, data limits and cost model
+├── docs/adr/                 # Architecture decision records
 ├── great_expectations/      # Data quality checks
 │   └── checks/freshness_check.py
 ├── infra/                    # Terraform infrastructure definitions
