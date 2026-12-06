@@ -28,11 +28,18 @@ Measure the current footprint with:
 du -sh data/bronze data/serve
 ```
 
-The write-once rule changes the operation count. Every `put_if_absent` call
-issues a `HeadObject` before the `PutObject`, so a new object costs one Class B
-read and one Class A write. A retry that finds the object already present costs
-only the read. Re-running a DAG does not create new bronze objects, which keeps
-the operation count flat when the same payload is fetched again.
+The write-once rule changes the operation count. With
+`OBJECT_STORE_CONDITIONAL_PUT` set to true (the default), a new object costs
+one Class A write: `PutObject` with `If-None-Match: *`. A rerun of the same key
+costs one more Class A write that the server rejects with 412. It does not
+create a new object and it does not issue a `HeadObject`. The default path
+therefore costs one Class A write per attempt, not one read plus one write.
+
+Set `OBJECT_STORE_CONDITIONAL_PUT=false` only for a server that rejects
+conditional puts. That path calls `HeadObject` first, so a new object costs one
+Class B read and one Class A write, and a hit costs one Class B read. Re-running
+a DAG does not create new bronze objects on either path, which keeps the
+operation count flat when the same payload is fetched again.
 
 `get_bronze_partitions` lists prefixes on every dbt run. Those `ListObjectsV2`
 calls are Class A operations. They scale with the number of ingest partitions,
