@@ -43,10 +43,11 @@ entry as (
     select
         e.*,
         (
-            select min(n)
+            select min(n) -- noqa: RF02,RF03
             from px
-            where px.ticker = e.ticker
-              and px.trade_date > e.filing_date
+            where
+                ticker = e.ticker -- noqa: RF02,RF03
+                and trade_date > e.filing_date -- noqa: RF02,RF03
         ) as entry_n
     from events as e
 
@@ -63,13 +64,13 @@ priced as (
         p20.adjusted_close as price_20
     from entry as e
     left join px as current
-        on current.ticker = e.ticker and current.n = e.entry_n
+        on e.ticker = current.ticker and e.entry_n = current.n
     left join px as p1
-        on p1.ticker = e.ticker and p1.n = e.entry_n + 1
+        on e.ticker = p1.ticker and p1.n = e.entry_n + 1
     left join px as p5
-        on p5.ticker = e.ticker and p5.n = e.entry_n + 5
+        on e.ticker = p5.ticker and p5.n = e.entry_n + 5
     left join px as p20
-        on p20.ticker = e.ticker and p20.n = e.entry_n + 20
+        on e.ticker = p20.ticker and p20.n = e.entry_n + 20
 
 ),
 
@@ -118,12 +119,13 @@ unadjusted as (
     where exists (
         select 1
         from {{ ref('stg_equibles_splits') }} as s
-        where s.ticker = e.ticker
-          and not coalesce(s.price_history_adjusted, false)
-          and s.effective_date > e.filing_date
-          and s.effective_date <= (
-              select max(trade_date) from px where px.ticker = e.ticker
-          )
+        where
+            s.ticker = e.ticker
+            and not coalesce(s.price_history_adjusted, false)
+            and s.effective_date > e.filing_date
+            and s.effective_date <= (
+                select max(trade_date) from px where ticker = e.ticker -- noqa: RF02,RF03
+            )
     )
 
 )
@@ -136,19 +138,31 @@ select
     p.transaction_code,
     p.trade_value,
     coalesce(u.natural_key is not null, false) as split_unadjusted,
-    case when u.natural_key is not null then null
-         else p.price_1 / p.entry_price - 1 end as return_1d,
-    case when u.natural_key is not null then null
-         else p.price_5 / p.entry_price - 1 end as return_5d,
-    case when u.natural_key is not null then null
-         else p.price_20 / p.entry_price - 1 end as return_20d,
-    case when u.natural_key is not null then null
-         else b.bench_1 end as benchmark_return_1d,
-    case when u.natural_key is not null then null
-         else b.bench_5 end as benchmark_return_5d,
-    case when u.natural_key is not null then null
-         else b.bench_20 end as benchmark_return_20d
+    case
+        when u.natural_key is not null then null
+        else p.price_1 / p.entry_price - 1
+    end as return_1d,
+    case
+        when u.natural_key is not null then null
+        else p.price_5 / p.entry_price - 1
+    end as return_5d,
+    case
+        when u.natural_key is not null then null
+        else p.price_20 / p.entry_price - 1
+    end as return_20d,
+    case
+        when u.natural_key is not null then null
+        else b.bench_1
+    end as benchmark_return_1d,
+    case
+        when u.natural_key is not null then null
+        else b.bench_5
+    end as benchmark_return_5d,
+    case
+        when u.natural_key is not null then null
+        else b.bench_20
+    end as benchmark_return_20d
 from priced as p
-left join unadjusted as u on u.natural_key = p.natural_key
-left join bench_forward as b on b.trade_date = p.entry_date
+left join unadjusted as u on p.natural_key = u.natural_key
+left join bench_forward as b on p.entry_date = b.trade_date
 order by p.ticker, p.filing_date

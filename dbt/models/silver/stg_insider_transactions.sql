@@ -23,7 +23,7 @@ with pages as (
         cast(request_end_date as date) as request_end_date,
         coalesce(has_more, false) as has_more,
         json_transform(
-            payload::json -> '$.data',
+            json_extract(payload, '$.data'),
             '[{
                 "transactionDate":"DATE",
                 "filingDate":"DATE",
@@ -41,7 +41,7 @@ with pages as (
                 "securityTitle":"VARCHAR",
                 "ownershipForm":"VARCHAR"
             }]'
-        ) as rows
+        ) as records
     from {{ source('bronze', 'equibles_insider_raw') }}
 
 ),
@@ -58,19 +58,19 @@ typed as (
         r."transactionDate" as transaction_date,
         r."filingDate" as filing_date,
         r."insiderName" as insider_name,
-        r."role" as role,
+        r."role",
         r."transactionType" as transaction_type,
         r."transactionCode" as transaction_code,
         r."isOpenMarketTrade" as is_open_market_trade,
         r."isRule10b5One" as is_rule_10b5_1,
-        r."shares" as shares,
+        r."shares",
         r."pricePerShare" as price_per_share,
         r."value" as trade_value,
         r."sharesOwnedAfter" as shares_owned_after,
         r."securityKind" as security_kind,
         r."securityTitle" as security_title,
         r."ownershipForm" as ownership_form
-    from pages as p, unnest(p.rows) as u(r)
+    from pages as p, unnest(p.records) as u(r) -- noqa: LT01
 
 ),
 
@@ -128,10 +128,16 @@ cover as (
             partition by dates.ticker, dates.transaction_date
             order by runs.run_at desc
         ) as rn
-    from (select distinct ticker, transaction_date from keyed) as dates
-    join complete_runs as runs
-        on runs.ticker = dates.ticker
-        and dates.transaction_date between runs.window_start and runs.window_end
+    from (
+        select distinct
+            keyed.ticker,
+            keyed.transaction_date
+        from keyed
+    ) as dates
+    inner join complete_runs as runs
+        on
+            dates.ticker = runs.ticker
+            and dates.transaction_date between runs.window_start and runs.window_end
 
 )
 
@@ -158,8 +164,9 @@ select
     k.run_id,
     k.ingested_at
 from keyed as k
-join cover as v
-    on v.ticker = k.ticker
-    and v.transaction_date = k.transaction_date
-    and v.run_id = k.run_id
-    and v.rn = 1
+inner join cover as v
+    on
+        k.ticker = v.ticker
+        and k.transaction_date = v.transaction_date
+        and k.run_id = v.run_id
+        and v.rn = 1

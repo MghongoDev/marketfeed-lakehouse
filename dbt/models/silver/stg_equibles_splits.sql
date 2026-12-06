@@ -19,14 +19,14 @@ with pages as (
         ingested_at,
         coalesce(has_more, false) as has_more,
         json_transform(
-            payload::json -> '$.data',
+            json_extract(payload, '$.data'),
             '[{
                 "effectiveDate":"DATE",
                 "numerator":"BIGINT",
                 "denominator":"BIGINT",
                 "priceHistoryAdjusted":"BOOLEAN"
             }]'
-        ) as rows
+        ) as records
     from {{ source('bronze', 'equibles_splits_raw') }}
 
 ),
@@ -39,10 +39,10 @@ parsed as (
         p.ingested_at,
         p.has_more,
         r."effectiveDate" as effective_date,
-        r."numerator" as numerator,
-        r."denominator" as denominator,
+        r."numerator",
+        r."denominator",
         r."priceHistoryAdjusted" as price_history_adjusted
-    from pages as p, unnest(p.rows) as u(r)
+    from pages as p, unnest(p.records) as u(r) -- noqa: LT01
 
 ),
 
@@ -65,6 +65,7 @@ select
     p.run_id,
     p.ingested_at
 from parsed as p
-join latest as l
-    on l.ticker = p.ticker
-    and l.run_at = p.ingested_at
+inner join latest as l
+    on
+        p.ticker = l.ticker
+        and p.ingested_at = l.run_at

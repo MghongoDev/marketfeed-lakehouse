@@ -18,9 +18,11 @@ with monthly as (
         ticker,
         cast(date_trunc('month', first_seen_filing_date) as date) as month_start,
         sum(
-            case when upper(transaction_code) = 'P' then trade_value
-                 when upper(transaction_code) = 'S' then -trade_value
-                 else 0 end
+            case
+                when upper(transaction_code) = 'P' then trade_value
+                when upper(transaction_code) = 'S' then -trade_value
+                else 0
+            end
         ) as net_value,
         count(*) as transaction_count
     from {{ ref('stg_insider_transactions') }}

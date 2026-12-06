@@ -35,19 +35,27 @@ weekly as (
         sum(case when transaction_code = 'P' then trade_value else 0 end) as buy_value,
         sum(case when transaction_code = 'S' then trade_value else 0 end) as sell_value,
         sum(
-            case when transaction_code = 'P' then trade_value
-                 when transaction_code = 'S' then -trade_value
-                 else 0 end
+            case
+                when transaction_code = 'P' then trade_value
+                when transaction_code = 'S' then -trade_value
+                else 0
+            end
         ) as net_value,
         count(distinct case when transaction_code = 'P' then insider_name end) as distinct_buyers,
         count(distinct case when transaction_code = 'S' then insider_name end) as distinct_sellers,
         sum(
-            case when not is_rule_10b5_1 and transaction_code = 'P'
-                 then trade_value else 0 end
+            case
+                when not is_rule_10b5_1 and transaction_code = 'P'
+                    then trade_value
+                else 0
+            end
         ) as buy_value_excluding_10b5_1,
         sum(
-            case when not is_rule_10b5_1 and transaction_code = 'S'
-                 then trade_value else 0 end
+            case
+                when not is_rule_10b5_1 and transaction_code = 'S'
+                    then trade_value
+                else 0
+            end
         ) as sell_value_excluding_10b5_1
     from events
     group by ticker, week_start
@@ -67,10 +75,11 @@ select
     (
         select count(distinct e.insider_name)
         from events as e
-        where e.ticker = w.ticker
-          and e.transaction_code = 'P'
-          and e.transaction_date between w.week_start - interval 30 day
-                                     and w.week_start + interval 6 day
+        where
+            e.ticker = w.ticker
+            and e.transaction_code = 'P'
+            and e.transaction_date between w.week_start - interval 30 day
+            and w.week_start + interval 6 day
     ) >= 3 as cluster_buy
 from weekly as w
 order by w.ticker, w.week_start

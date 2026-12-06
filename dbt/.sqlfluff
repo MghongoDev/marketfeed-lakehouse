@@ -2,7 +2,10 @@
 dialect = duckdb
 templater = dbt
 max_line_length = 120
-exclude_rules = L034,L029
+# RF01 and RF06 are disabled for the Equibles models. sqlfluff cannot
+# resolve columns produced by unnest over a JSON struct list, and those
+# fields keep the provider's camelCase keys. dbt tests cover the contracts.
+exclude_rules = L034,L029,RF01,RF06
 
 [sqlfluff:templater:dbt]
 project_dir = .

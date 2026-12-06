@@ -20,17 +20,10 @@ with pages as (
         ingested_at,
         coalesce(has_more, false) as has_more,
         json_transform(
-            payload::json -> '$.data',
-            '[{
-                "date":"DATE",
-                "open":"DOUBLE",
-                "high":"DOUBLE",
-                "low":"DOUBLE",
-                "close":"DOUBLE",
-                "adjustedClose":"DOUBLE",
-                "volume":"BIGINT"
-            }]'
-        ) as rows
+            json_extract(payload, '$.data'),
+            '[{"date":"DATE","open":"DOUBLE","high":"DOUBLE","low":"DOUBLE",'
+            || '"close":"DOUBLE","adjustedClose":"DOUBLE","volume":"BIGINT"}]'
+        ) as records
     from {{ source('bronze', 'equibles_prices_raw') }}
 
 ),
@@ -48,8 +41,8 @@ parsed as (
         r."low" as low_price,
         r."close" as close_price,
         r."adjustedClose" as adjusted_close,
-        r."volume" as volume
-    from pages as p, unnest(p.rows) as u(r)
+        r."volume"
+    from pages as p, unnest(p.records) as u(r) -- noqa: LT01
 
 ),
 
@@ -87,7 +80,8 @@ select
     p.run_id,
     p.ingested_at
 from parsed as p
-join latest as l
-    on l.ticker = p.ticker
-    and l.run_id = p.run_id
-    and l.rn = 1
+inner join latest as l
+    on
+        p.ticker = l.ticker
+        and p.run_id = l.run_id
+        and l.rn = 1
