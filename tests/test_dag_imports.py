@@ -8,6 +8,7 @@ DAG_FOLDER = Path(__file__).resolve().parents[1] / "dags"
 EXPECTED_DAGS = {
     "marketfeed_bronze_ingestion",
     "marketfeed_dbt_transformation",
+    "marketfeed_equibles_ingestion",
 }
 
 

@@ -4,45 +4,60 @@ Data quality checks using Great Expectations.
 Implements freshness and volume checks that dbt's column-level tests don't
 cover well. These act as quality gates in the pipeline.
 """
+import re
+
 import duckdb
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 
 
-def check_bronze_freshness(bronze_path: str = "data/bronze", max_days_stale: int = 3):
+_PARTITION = re.compile(r"ingest_date=(\d{4}-\d{2}-\d{2})")
+
+
+def check_bronze_freshness(
+    bronze_path: str = "data/bronze",
+    max_days_stale: int = 3,
+    table: str = "daily_prices_raw",
+    store=None,
+):
     """
-    Check that bronze data is not too stale.
+    Check that one bronze table is not too stale.
 
-    Args:
-        bronze_path: Path to bronze layer
-        max_days_stale: Maximum acceptable staleness in days (allows for weekends)
-
-    Raises:
-        ValueError: If data is too stale
+    The store argument lists keys instead of reading local Parquet files. It
+    lets the same check run against RustFS and R2.
     """
-    parquet_files = list(Path(bronze_path).glob("daily_prices_raw/**/*.parquet"))
-    if not parquet_files:
-        raise ValueError(f"No bronze data found in {bronze_path}")
+    if store is None:
+        parquet_files = list(Path(bronze_path).glob(f"{table}/**/*.parquet"))
+        if not parquet_files:
+            raise ValueError(f"No bronze data found in {bronze_path}/{table}")
 
-    con = duckdb.connect()
-    result = con.execute(f"""
-        SELECT max(cast(ingested_at as date)) as latest_ingest
-        FROM read_parquet('{bronze_path}/daily_prices_raw/**/*.parquet', hive_partitioning=1)
-    """).fetchone()
+        con = duckdb.connect()
+        result = con.execute(f"""
+            SELECT max(cast(ingested_at as date)) as latest_ingest
+            FROM read_parquet('{bronze_path}/{table}/**/*.parquet', hive_partitioning=1)
+        """).fetchone()
+        if result[0] is None:
+            raise ValueError("Could not determine latest ingestion date")
+        latest = result[0]
+    else:
+        partitions = [
+            _PARTITION.search(key)
+            for key in store.list_keys(f"{table}/ingest_date=")
+        ]
+        dates = [date.fromisoformat(match.group(1)) for match in partitions if match]
+        if not dates:
+            raise ValueError(f"No bronze data found for {table}")
+        latest = max(dates)
 
-    if result[0] is None:
-        raise ValueError("Could not determine latest ingestion date")
-
-    latest = result[0]
     days_stale = (date.today() - latest).days
 
     if days_stale > max_days_stale:
         raise ValueError(
-            f"Bronze data is {days_stale} days stale (latest: {latest}). "
+            f"{table} is {days_stale} days stale (latest: {latest}). "
             f"Maximum allowed: {max_days_stale} days"
         )
 
-    print(f"✓ Freshness OK — latest ingest: {latest} ({days_stale} days old)")
+    print(f"Freshness OK for {table}: latest ingest {latest} ({days_stale} days old)")
     return True
 
 

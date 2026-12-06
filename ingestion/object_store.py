@@ -33,6 +33,18 @@ class LocalStore:
             raise ValueError("object key resolves outside the bronze root")
         return target
 
+    def list_keys(self, prefix: str) -> list[str]:
+        self._target(prefix)
+        return sorted(
+            key
+            for key in (
+                str(path.relative_to(self.root))
+                for path in self.root.rglob("*")
+                if path.is_file()
+            )
+            if key.startswith(prefix)
+        )
+
 
 class S3Store:
     def __init__(
@@ -80,6 +92,19 @@ class S3Store:
                 raise
         self.client.put_object(Bucket=self.bucket, Key=key, Body=data)
         return True
+
+    def list_keys(self, prefix: str) -> list[str]:
+        keys = []
+        token = None
+        while True:
+            options = {"Bucket": self.bucket, "Prefix": prefix}
+            if token:
+                options["ContinuationToken"] = token
+            response = self.client.list_objects_v2(**options)
+            keys.extend(item["Key"] for item in response.get("Contents", []))
+            if not response.get("IsTruncated"):
+                return keys
+            token = response["NextContinuationToken"]
 
 
 def _error_code(error):

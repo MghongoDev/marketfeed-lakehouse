@@ -51,7 +51,7 @@ This lakehouse ingests data from the following external and internal sources:
 - **Company metadata seed**: static corporate attributes loaded from `dbt/seeds/company_metadata.csv`, including ticker, company name, sector, industry, and exchange metadata used for dimension and classification logic.
 - **[Equibles](https://equibles.com)**: stock market data API
 
-These sources are orchestrated through the ingestion modules in `ingestion/alpha_vantage.py` and `ingestion/fred.py`, and then transformed into the bronze → silver → gold medallion pipeline. Equibles pages land through `ingestion/equibles_insider.py` into the same bronze layout. Read [the Equibles terms](docs/explanation/equibles-terms.md) before showing any Equibles-derived figure outside this machine.
+These sources are orchestrated through the ingestion modules in `ingestion/alpha_vantage.py` and `ingestion/fred.py`, and then transformed into the bronze → silver → gold medallion pipeline. Equibles pages land through `ingestion/equibles_insider.py` and `ingestion/equibles_prices.py` into the same bronze layout. The [Equibles DAG reference](docs/reference/equibles-dag.md) lists the schedule and run log. Read [the Equibles terms](docs/explanation/equibles-terms.md) before showing any Equibles-derived figure outside this machine.
 
 ## Object store
 
@@ -209,7 +209,8 @@ marketfeed_lakehouse/
 ├── requirements.txt          # Python, Airflow, dbt, testing, and quality dependencies
 ├── dags/                     # Airflow orchestration
 │   ├── marketfeed_bronze_dag.py
-│   └── marketfeed_dbt_dag.py
+│   ├── marketfeed_dbt_dag.py
+│   └── marketfeed_equibles_dag.py
 ├── dbt/                      # dbt transformation project
 │   ├── dbt_project.yml       # Project configuration
 │   ├── profiles.yml          # Local DuckDB profile
@@ -238,7 +239,10 @@ marketfeed_lakehouse/
 │   ├── equibles.py
 │   ├── equibles_insider.py
 │   ├── fred.py
-│   └── object_store.py
+│   ├── object_store.py
+│   ├── equibles_landing.py
+│   ├── equibles_prices.py
+│   └── run_log.py
 ├── scripts/                  # Development and CI utilities
 │   ├── seed_ci_fixtures.py   # Generates synthetic bronze Parquet fixtures
 │   ├── init_bucket.py        # Creates a bucket on an S3 target
@@ -249,8 +253,11 @@ marketfeed_lakehouse/
   ├── test_dag_imports.py
   ├── test_equibles.py
   ├── test_equibles_insider.py
+  ├── test_equibles_prices.py
+  ├── test_freshness_by_table.py
   ├── test_fred.py
-  └── test_object_store.py
+  ├── test_object_store.py
+  └── test_run_log.py
 ```
 
 Runtime data and generated files are intentionally not part of the source tree:

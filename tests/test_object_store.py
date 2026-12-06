@@ -30,6 +30,12 @@ class _FakeClient:
         self.put_calls = []
         self.head_calls = []
 
+    def list_objects_v2(self, **kwargs):
+        return {
+            "Contents": [{"Key": "a.parquet"}, {"Key": "b.parquet"}],
+            "IsTruncated": False,
+        }
+
     def put_object(self, **kwargs):
         self.put_calls.append(kwargs)
         if self.existing and len(self.put_calls) > 1:
@@ -68,6 +74,23 @@ def test_s3_fallback_checks_existence_before_put():
     client.existing = True
     assert store.put_if_absent("a.parquet", b"data") is False
     assert len(client.head_calls) == 2
+
+
+def test_local_list_keys_returns_files_under_the_prefix(tmp_path):
+    store = LocalStore(tmp_path / "bronze")
+    store.put_if_absent("equibles_insider_raw/ingest_date=2026-12-06/a.parquet", b"a")
+    store.put_if_absent("daily_prices_raw/ingest_date=2026-12-06/b.parquet", b"b")
+
+    keys = store.list_keys("equibles_insider_raw/ingest_date=")
+
+    assert keys == ["equibles_insider_raw/ingest_date=2026-12-06/a.parquet"]
+
+
+def test_s3_list_keys_reads_every_page():
+    store = S3Store("bucket", "http://localhost:9000", "key", "secret",
+                    client=_FakeClient())
+
+    assert store.list_keys("equibles_insider_raw/") == ["a.parquet", "b.parquet"]
 
 
 def test_build_store_reads_the_provider_from_the_environment(tmp_path, monkeypatch):

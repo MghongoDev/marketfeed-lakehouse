@@ -42,6 +42,11 @@ def main() -> int:
         default=3,
         help="Maximum acceptable staleness in days (default: 3, allows weekends)",
     )
+    parser.add_argument(
+        "--table",
+        default="daily_prices_raw",
+        help="Bronze table to check (default: daily_prices_raw)",
+    )
     args = parser.parse_args()
 
     freshness_check = load_freshness_check()
@@ -49,6 +54,7 @@ def main() -> int:
         freshness_check.check_bronze_freshness(
             bronze_path=args.bronze_path,
             max_days_stale=args.max_days_stale,
+            table=args.table,
         )
     except ValueError as e:
         print(f"✗ Freshness gate failed: {e}")
