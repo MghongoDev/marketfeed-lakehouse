@@ -1,0 +1,18 @@
+version: 2
+
+exposures:
+  - name: marketfeed_insider_dashboard
+    label: MarketFeed insider dashboard
+    type: dashboard
+    maturity: low
+    url: http://localhost:8501
+    description: |
+      Streamlit view of weekly insider activity, cluster buys, post-filing
+      returns and monthly macro context. Local use only until Equibles gives
+      written consent to publish derived figures.
+    depends_on:
+      - ref('insider_activity_by_ticker')
+      - ref('price_vs_insider_activity')
+      - ref('insider_macro_context')
+    owner:
+      name: MarketFeed maintainers
