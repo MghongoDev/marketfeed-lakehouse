@@ -16,7 +16,7 @@ Regenerate the diagram with `python scripts/generate_architecture_diagram.py` (r
 - `docs/tutorials/` teaches the pipeline from a clean checkout.
 - `docs/how-to/` gives recipes for one task, such as adding a source.
 - `docs/reference/` holds configuration and schema facts that change with the code.
-- `docs/explanation/` holds limits, terms and cost notes.
+- `docs/explanation/` holds limits, terms and the [cost model](docs/explanation/cost-model.md).
 - [docs/adr/](docs/adr/README.md) records choices that are hard to reverse.
 
 ### Medallion Layers
@@ -29,6 +29,9 @@ Regenerate the diagram with `python scripts/generate_architecture_diagram.py` (r
   - `daily_price_summary` - OHLCV + rolling metrics (7d/30d MA, volatility)
   - `sector_performance` - Daily aggregated returns by sector (point-in-time-correct joins)
   - `macro_market_correlation` - Market returns with macro indicators (as-of joins)
+  - `insider_activity_by_ticker` - Weekly open-market insider buys, sells, net value and cluster-buy flag
+  - `price_vs_insider_activity` - 1, 5 and 20-day returns after the first filing date
+  - `insider_macro_context` - Monthly insider net value with the latest known FRED observation
 
 ### The Medallion Flow, One Record at a Time
 
@@ -49,7 +52,7 @@ This lakehouse ingests data from the following external and internal sources:
 - **Alpha Vantage**: daily stock market data for equities using the `TIME_SERIES_DAILY` endpoint. The ingestion layer fetches raw OHLCV history for ticker symbols such as `AAPL`, `MSFT`, and `GOOGL` and lands the response to the bronze layer.
 - **FRED (Federal Reserve Economic Data)**:  macroeconomic series pulled from the `fred/series/observations` API. The project tracks indicators including `CPIAUCSL`, `UNRATE`, `FEDFUNDS`, and `GDP` to join market performance with macroeconomic context.
 - **Company metadata seed**: static corporate attributes loaded from `dbt/seeds/company_metadata.csv`, including ticker, company name, sector, industry, and exchange metadata used for dimension and classification logic.
-- **[Equibles](https://equibles.com)**: stock market data API
+- **[Equibles](https://equibles.com)**: insider transactions, split-adjusted daily prices and split lists for the tracked tickers. The Free plan covers US filers and has a request budget.
 
 These sources are orchestrated through the ingestion modules in `ingestion/alpha_vantage.py` and `ingestion/fred.py`, and then transformed into the bronze → silver → gold medallion pipeline. Equibles pages land through `ingestion/equibles_insider.py` and `ingestion/equibles_prices.py` into the same bronze layout. The [Equibles DAG reference](docs/reference/equibles-dag.md) lists the schedule and run log. Read [the Equibles terms](docs/explanation/equibles-terms.md) before showing any Equibles-derived figure outside this machine.
 
@@ -79,10 +82,20 @@ Historical sector classifications must match the date of the price data, not tod
 ### Prerequisites
 
 - Python 3.11+
-- Docker (optional, for MinIO/Postgres)
+- Docker with Compose v2 for the full stack
 - API keys configured through `.env` (use `.env.example` as the template)
 
-### Setup
+### One command for the full stack
+
+```bash
+cp .env.example .env
+# Set AIRFLOW_UID to your host user id and add your API keys
+make up
+```
+
+Open http://localhost:8081 for Airflow (`airflow` / `airflow`), http://localhost:8501 for the dashboard, and http://localhost:9001 for the RustFS console. If port 8081 is taken, remap `airflow-apiserver` in `docker-compose.yml`. `make health` checks the endpoints, `make logs` follows the services and `make down` stops the stack without deleting its volumes. The full recipe, including the RustFS target and troubleshooting, is in [run the local stack](docs/how-to/run-the-stack.md).
+
+### Setup without Docker
 
 ```bash
 # Clone and enter project
@@ -114,6 +127,8 @@ dbt test
 python great_expectations/checks/freshness_check.py
 ```
 
+The Makefile wraps the common local tasks: `make test`, `make seed`, `make dbt`, `make export` and `make dashboard`.
+
 ### Generate Documentation
 
 ```bash
@@ -136,12 +151,30 @@ Visit http://localhost:8081 to explore the interactive lineage graph and model d
 ### Silver Tables (Cleaned)
 - `stg_stock_prices`: one row per (ticker, trade_date)
 - `stg_macro_indicators`: one row per (series_id, observation_date)
+- `stg_insider_transactions`: typed insider rows from the latest complete pull
+- `stg_equibles_prices`: split-adjusted prices from the latest complete pull
+- `stg_equibles_splits`: current split list
 - `dim_company`: SCD Type 2, one row per (ticker, valid_from, valid_to)
 
 ### Gold Tables (Marts)
 - `daily_price_summary`: daily OHLCV and rolling metrics per ticker
 - `sector_performance`: daily aggregated returns by sector
 - `macro_market_correlation`: market-wide returns with macro context
+- `insider_activity_by_ticker`: weekly insider buys, sells, net value and cluster buys
+- `price_vs_insider_activity`: post-filing returns against the tracked-ticker benchmark
+- `insider_macro_context`: monthly insider net value with FRED context
+
+## Dashboard
+
+The Streamlit app reads Parquet exports, so it never competes with dbt for the DuckDB writer lock.
+
+```bash
+python scripts/export_gold_marts.py
+pip install -r dashboard/requirements.txt
+streamlit run dashboard/app.py
+```
+
+Open http://localhost:8501. The app is local only. Equibles has not given written consent to publish prices or figures derived from them, so do not share screenshots or a public URL. Alpha Vantage and FRED marts may be published with attribution; Equibles figures need the written reply described in [the Equibles terms](docs/explanation/equibles-terms.md). The data limits are in [the Equibles limitations](docs/explanation/equibles-limitations.md).
 
 ## Testing
 
@@ -167,12 +200,13 @@ python great_expectations/checks/freshness_check.py
 ## CI/CD
 
 GitHub Actions pipeline automatically:
-1. Runs unit tests on ingestion scripts
+1. Runs unit tests on ingestion scripts and compiles the dashboard module
 2. Generates sample bronze fixtures
-3. Builds dbt models (silver → gold)
-4. Runs all dbt tests
-5. Runs the Great Expectations freshness gate as a standalone data-quality job (`data-quality`), failing when bronze is stale or missing
-6. Lints SQL with sqlfluff
+3. Builds every dbt resource with `dbt build` and exports the gold marts
+4. Runs the Great Expectations freshness gate as a standalone data-quality job (`data-quality`), failing when bronze is stale or missing
+5. Lints SQL with sqlfluff
+6. Validates `docker-compose.yml` with `docker compose config`
+7. Smoke tests the local S3 store against RustFS; the R2 smoke test is manual only
 
 See `.github/workflows/ci.yml` for details.
 
@@ -183,17 +217,18 @@ See `.github/workflows/ci.yml` for details.
 3. **Orchestration:** Add more sophisticated retry logic, data quality gates that block downstream runs, and SLA monitoring
 4. **Incremental dbt:** Convert silver models to incremental materialization with proper merge keys
 5. **Partitioning:** Partition silver/gold tables by date for query performance
-6. **Observability:** Add dbt exposures, pipeline run logs, and Slack alerting on failures
+6. **Observability:** Add Slack alerting on failures and a hosted dashboard behind the Equibles consent gate
 
 ## Tech Stack
 
 - **Ingestion:** Python (requests, pandas, pyarrow)
-- **Storage:** Local files (Parquet) + DuckDB
+- **Storage:** Local files (Parquet), RustFS and Cloudflare R2, queried through DuckDB
 - **Transformation:** dbt-core with dbt-duckdb adapter
-- **Orchestration:** Apache Airflow (ready to deploy)
+- **Orchestration:** Apache Airflow 3.3.1 in Docker Compose
+- **Serving:** Streamlit over exported Parquet marts
 - **Data Quality:** dbt tests + Great Expectations
 - **CI/CD:** GitHub Actions
-- **IaC:** Terraform (ready for cloud deployment)
+- **IaC:** Terraform for the private R2 bucket
 
 ## Project Structure
 
@@ -205,7 +240,10 @@ marketfeed_lakehouse/
 ├── LICENSE                   # MIT license
 ├── QUICKSTART.md             # Detailed end-to-end runbook
 ├── README.md                 # Project overview and usage
-├── docker-compose.yml        # RustFS object store and PostgreSQL services
+├── dashboard/                # Streamlit app, image and its separate requirements
+├── docker/airflow/           # Airflow image and runtime requirements
+├── docker-compose.yml        # Full local stack: Airflow, Postgres, Redis, RustFS, dashboard
+├── Makefile                  # One-command local tasks
 ├── requirements.txt          # Python, Airflow, dbt, testing, and quality dependencies
 ├── dags/                     # Airflow orchestration
 │   ├── marketfeed_bronze_dag.py
@@ -222,12 +260,13 @@ marketfeed_lakehouse/
 │   │   ├── sources.yml       # Bronze Parquet source definitions
 │   │   ├── silver/            # Staging and dimension models plus tests
 │   │   └── gold/              # Analytical marts plus tests
+│   ├── tests/                # Singular tests for cross-model rules
 │   ├── seeds/                # Company metadata CSV
 │   └── snapshots/            # SCD Type 2 company snapshot
 ├── docs/data_model.md        # Data model reference
-├── docs/how-to/              # Task recipes, including store switching
+├── docs/how-to/              # Task recipes, including the stack and store switching
 ├── docs/reference/           # Configuration and object store reference
-├── docs/explanation/         # Equibles terms and data limits
+├── docs/explanation/         # Equibles terms, data limits and cost model
 ├── great_expectations/      # Data quality checks
 │   └── checks/freshness_check.py
 ├── infra/                    # Terraform infrastructure definitions
@@ -244,6 +283,7 @@ marketfeed_lakehouse/
 │   ├── equibles_prices.py
 │   └── run_log.py
 ├── scripts/                  # Development and CI utilities
+│   ├── export_gold_marts.py  # Copies gold marts to Parquet for the dashboard
 │   ├── seed_ci_fixtures.py   # Generates synthetic bronze Parquet fixtures
 │   ├── init_bucket.py        # Creates a bucket on an S3 target
 │   └── check_object_store.py # Smoke test for the S3 calls we use

@@ -28,6 +28,7 @@ jobs:
       - name: Run ingestion tests
         run: |
           PYTHONPATH=$PWD pytest tests/ -v
+          python -m compileall -q dashboard
         env:
           ALPHA_VANTAGE_API_KEY: test_key
           FRED_API_KEY: test_key
@@ -82,25 +83,30 @@ jobs:
         working-directory: dbt
         run: dbt deps
 
-      - name: Seed company metadata
+      - name: Build and test all dbt resources
         working-directory: dbt
-        run: dbt seed
+        run: dbt build
 
-      - name: Run snapshots
-        working-directory: dbt
-        run: dbt snapshot
+      - name: Export gold marts
+        run: python scripts/export_gold_marts.py
 
-      - name: Build silver models
-        working-directory: dbt
-        run: dbt run --select silver
+      - name: Check exported marts
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import pandas as pd
 
-      - name: Build gold models
-        working-directory: dbt
-        run: dbt run --select gold
-
-      - name: Run tests
-        working-directory: dbt
-        run: dbt test
+          names = [
+              "insider_activity_by_ticker",
+              "price_vs_insider_activity",
+              "insider_macro_context",
+          ]
+          for name in names:
+              path = Path("data/serve") / f"{name}.parquet"
+              assert path.exists(), path
+              assert len(pd.read_parquet(path)) > 0, path
+          print("exported marts are readable")
+          PY
 
   data-quality:
     name: Data Quality Freshness Gate
@@ -186,6 +192,16 @@ jobs:
           OBJECT_STORE_ACCESS_KEY: ${{ secrets.OBJECT_STORE_ACCESS_KEY }}
           OBJECT_STORE_SECRET_KEY: ${{ secrets.OBJECT_STORE_SECRET_KEY }}
           OBJECT_STORE_REGION: auto
+
+  compose-config:
+    name: Validate the Compose stack
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Validate Compose configuration
+        run: docker compose config --quiet
 
   sql-lint:
     name: Lint SQL Files

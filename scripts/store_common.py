@@ -21,6 +21,13 @@ def make_client():
 def ensure_bucket(client, bucket, region=None):
     region = region or os.getenv("OBJECT_STORE_REGION", "us-east-1")
     try:
+        client.head_bucket(Bucket=bucket)
+        return "exists"
+    except ClientError as error:
+        code = error.response.get("Error", {}).get("Code", "")
+        if code not in ("404", "NotFound", "NoSuchBucket"):
+            raise
+    try:
         if region in ("", "us-east-1", "auto"):
             client.create_bucket(Bucket=bucket)
         else:
@@ -31,6 +38,6 @@ def ensure_bucket(client, bucket, region=None):
         return "created"
     except ClientError as error:
         code = error.response.get("Error", {}).get("Code", "")
-        if code in _EXISTING_BUCKET_CODES:
+        if code in _EXISTING_BUCKET_CODES or code == "AccessDenied":
             return "exists"
         raise
