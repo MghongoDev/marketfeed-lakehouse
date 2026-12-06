@@ -1,4 +1,8 @@
 """DAG import checks for the pinned Airflow version."""
+import pytest
+
+pytest.importorskip("airflow")
+
 from pathlib import Path
 
 from airflow.dag_processing.dagbag import DagBag
