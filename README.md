@@ -51,7 +51,7 @@ This lakehouse ingests data from the following external and internal sources:
 - **Company metadata seed**: static corporate attributes loaded from `dbt/seeds/company_metadata.csv`, including ticker, company name, sector, industry, and exchange metadata used for dimension and classification logic.
 - **[Equibles](https://equibles.com)**: stock market data API
 
-These sources are orchestrated through the ingestion modules in `ingestion/alpha_vantage.py` and `ingestion/fred.py`, and then transformed into the bronze → silver → gold medallion pipeline.
+These sources are orchestrated through the ingestion modules in `ingestion/alpha_vantage.py` and `ingestion/fred.py`, and then transformed into the bronze → silver → gold medallion pipeline. Equibles pages land through `ingestion/equibles_insider.py` into the same bronze layout. Read [the Equibles terms](docs/explanation/equibles-terms.md) before showing any Equibles-derived figure outside this machine.
 
 ## Key Design Decisions
 
