@@ -8,6 +8,17 @@ A production-grade medallion-architecture data lakehouse demonstrating modern da
 
 Regenerate the diagram with `python scripts/generate_architecture_diagram.py` (requires Graphviz).
 
+### Layout of the documentation
+
+`README.md` is the entry point. The rest of the documentation is split by what the reader wants to do.
+
+- [GLOSSARY.md](GLOSSARY.md) defines the words used in code and docs.
+- `docs/tutorials/` teaches the pipeline from a clean checkout.
+- `docs/how-to/` gives recipes for one task, such as adding a source.
+- `docs/reference/` holds configuration and schema facts that change with the code.
+- `docs/explanation/` holds limits, terms and cost notes.
+- [docs/adr/](docs/adr/README.md) records choices that are hard to reverse.
+
 ### Medallion Layers
 
 - **Bronze:** Raw API responses landed as-is (Parquet), append-only, immutable, partitioned by ingestion date. This is the audit trail, it never transforms before landing.
@@ -25,11 +36,11 @@ Follow a single AAPL record through the pipeline:
 
 ![Medallion flow: one record from raw JSON in bronze to a typed row in silver to an aggregated metric in gold](docs/img/medallion-carousel.png)
 
-- **Bronze:** the raw Alpha Vantage JSON payload lands as-is — string-typed, append-only, partitioned by `ingest_date`
+- **Bronze:** the raw Alpha Vantage JSON payload lands as-is, string-typed, append-only, partitioned by `ingest_date`
 - **Silver:** parsed and deduplicated into a typed row in `stg_stock_prices` (one row per `(ticker, trade_date)`)
-- **Gold:** aggregated with window functions into `daily_price_summary` — 7d/30d moving averages, 30d volatility, daily return
+- **Gold:** aggregated with window functions into `daily_price_summary`, with 7d/30d moving averages, 30d volatility and daily return
 
-An interactive version lives at [docs/img/medallion-carousel.html](docs/img/medallion-carousel.html) — open it in a browser to step through the stages with keyboard or autoplay.
+An interactive version lives at [docs/img/medallion-carousel.html](docs/img/medallion-carousel.html). Open it in a browser to step through the stages with keyboard or autoplay.
 
 ## Data Sources
 
@@ -57,7 +68,7 @@ Alpha Vantage's compact mode returns the last 100 days on every call, creating i
 dbt's built-in snapshot feature implements SCD Type 2 correctly (validity windows, immutable history) without hand-rolled MERGE logic. It's testable, auditable, and standard.
 
 ### Why point-in-time joins in sector_performance?
-Historical sector classifications must match the date of the price data — not today's classification. The PIT join ensures we use the sector that was actually true on each historical date by matching against SCD2 validity windows.
+Historical sector classifications must match the date of the price data, not today's classification. The PIT join ensures we use the sector that was actually true on each historical date by matching against SCD2 validity windows.
 
 ## Quick Start
 
@@ -112,18 +123,18 @@ Visit http://localhost:8081 to explore the interactive lineage graph and model d
 ## Data Model
 
 ### Bronze Tables (Raw)
-- `daily_prices_raw` — One row per API response with JSON blob + ingestion metadata
-- `fred_series_raw` — One row per FRED series pull
+- `daily_prices_raw`: one row per API response with a JSON blob and ingestion metadata
+- `fred_series_raw`: one row per FRED series pull
 
 ### Silver Tables (Cleaned)
-- `stg_stock_prices` — Grain: one row per (ticker, trade_date)
-- `stg_macro_indicators` — Grain: one row per (series_id, observation_date)
-- `dim_company` — SCD Type 2, grain: one row per (ticker, valid_from, valid_to)
+- `stg_stock_prices`: one row per (ticker, trade_date)
+- `stg_macro_indicators`: one row per (series_id, observation_date)
+- `dim_company`: SCD Type 2, one row per (ticker, valid_from, valid_to)
 
 ### Gold Tables (Marts)
-- `daily_price_summary` — Daily OHLCV + rolling metrics per ticker
-- `sector_performance` — Daily aggregated returns by sector
-- `macro_market_correlation` — Market-wide returns with macro context
+- `daily_price_summary`: daily OHLCV and rolling metrics per ticker
+- `sector_performance`: daily aggregated returns by sector
+- `macro_market_correlation`: market-wide returns with macro context
 
 ## Testing
 

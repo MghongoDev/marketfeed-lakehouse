@@ -9,8 +9,8 @@ Demonstrates:
 - XCom for inter-task communication
 """
 from airflow import DAG
-from airflow.operators.python import PythonOperator
-from datetime import datetime, timedelta
+from airflow.providers.standard.operators.python import PythonOperator
+from datetime import datetime, timedelta, timezone
 import sys
 import os
 from pathlib import Path
@@ -97,8 +97,8 @@ with DAG(
     dag_id="marketfeed_bronze_ingestion",
     default_args=default_args,
     description="Ingest market data to bronze layer",
-    schedule_interval="0 22 * * 1-5",  # 10pm UTC, weekdays (after US market close)
-    start_date=datetime(2026, 8, 1),
+    schedule="0 22 * * 1-5",  # 10pm UTC, weekdays (after US market close)
+    start_date=datetime(2026, 8, 1, tzinfo=timezone.utc),
     catchup=True,  # Enable backfill for historical data
     max_active_runs=1,  # Prevent overlapping runs
     tags=["bronze", "market-data", "ingestion"],
@@ -107,19 +107,16 @@ with DAG(
     ingest_prices_task = PythonOperator(
         task_id="ingest_daily_prices",
         python_callable=ingest_prices,
-        provide_context=True,
     )
 
     ingest_macro_task = PythonOperator(
         task_id="ingest_macro_indicators",
         python_callable=ingest_macro,
-        provide_context=True,
     )
 
     quality_gate_task = PythonOperator(
         task_id="quality_gate_bronze",
         python_callable=quality_gate,
-        provide_context=True,
     )
 
     # DAG flow: ingest both sources in parallel, then quality gate

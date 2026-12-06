@@ -5,8 +5,8 @@ Runs dbt models to transform bronze → silver → gold.
 Triggered after bronze ingestion quality gate passes.
 """
 from airflow import DAG
-from airflow.operators.bash import BashOperator
-from datetime import datetime, timedelta
+from airflow.providers.standard.operators.bash import BashOperator
+from datetime import datetime, timedelta, timezone
 
 default_args = {
     "owner": "data-eng",
@@ -19,8 +19,8 @@ with DAG(
     dag_id="marketfeed_dbt_transformation",
     default_args=default_args,
     description="Transform data through silver and gold layers with dbt",
-    schedule_interval="0 23 * * 1-5",  # 11pm UTC, after bronze ingestion
-    start_date=datetime(2026, 8, 1),
+    schedule="0 23 * * 1-5",  # 11pm UTC, after bronze ingestion
+    start_date=datetime(2026, 8, 1, tzinfo=timezone.utc),
     catchup=False,  # No backfill needed for transformations
     tags=["dbt", "silver", "gold", "transformation"],
 ) as dag:
