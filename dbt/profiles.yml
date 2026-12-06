@@ -9,4 +9,36 @@ marketfeed:
         - httpfs
         - parquet
         - json
-  target: dev
+    s3:
+      type: duckdb
+      path: ../data/marketfeed.duckdb
+      schema: main
+      threads: 4
+      extensions:
+        - httpfs
+        - parquet
+        - json
+      secrets:
+        - type: s3
+          name: bronze_s3
+          key_id: "{{ env_var('DBT_ENV_SECRET_STORE_KEY', '') }}"
+          secret: "{{ env_var('DBT_ENV_SECRET_STORE_SECRET', '') }}"
+          endpoint: "{{ env_var('OBJECT_STORE_ENDPOINT', 'http://localhost:9000').replace('https://', '').replace('http://', '').rstrip('/') }}"
+          url_style: path
+          use_ssl: false
+    r2:
+      type: duckdb
+      path: ../data/marketfeed.duckdb
+      schema: main
+      threads: 4
+      extensions:
+        - httpfs
+        - parquet
+        - json
+      secrets:
+        - type: r2
+          name: bronze_r2
+          key_id: "{{ env_var('DBT_ENV_SECRET_STORE_KEY', '') }}"
+          secret: "{{ env_var('DBT_ENV_SECRET_STORE_SECRET', '') }}"
+          account_id: "{{ env_var('CLOUDFLARE_ACCOUNT_ID', '') }}"
+  target: "{{ env_var('DBT_TARGET', 'dev') }}"

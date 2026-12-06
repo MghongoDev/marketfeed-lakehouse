@@ -5,6 +5,7 @@ on:
     branches: [main]
   push:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   test-ingestion:
@@ -125,6 +126,66 @@ jobs:
       - name: Run Great Expectations freshness gate
         run: |
           python scripts/run_freshness_gate.py --bronze-path data/bronze --max-days-stale 3
+
+  object-store-smoke:
+    name: Smoke test the local S3 store
+    runs-on: ubuntu-latest
+    services:
+      rustfs:
+        image: rustfs/rustfs:1.0.7
+        env:
+          RUSTFS_ACCESS_KEY: marketfeed
+          RUSTFS_SECRET_KEY: marketfeed_local_key
+          RUSTFS_VOLUMES: /data
+        ports:
+          - 9000:9000
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install boto3
+        run: python -m pip install --upgrade pip && pip install boto3==1.35.20
+
+      - name: Run the smoke test
+        run: |
+          python scripts/init_bucket.py
+          python scripts/check_object_store.py
+        env:
+          OBJECT_STORE_ENDPOINT: http://localhost:9000
+          OBJECT_STORE_BUCKET: marketfeed
+          OBJECT_STORE_ACCESS_KEY: marketfeed
+          OBJECT_STORE_SECRET_KEY: marketfeed_local_key
+          OBJECT_STORE_REGION: us-east-1
+
+  r2-smoke:
+    name: Smoke test R2 (manual only)
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install boto3
+        run: python -m pip install --upgrade pip && pip install boto3==1.35.20
+
+      - name: Run the smoke test against R2
+        run: python scripts/check_object_store.py
+        env:
+          OBJECT_STORE_ENDPOINT: ${{ secrets.OBJECT_STORE_ENDPOINT }}
+          OBJECT_STORE_BUCKET: ${{ secrets.OBJECT_STORE_BUCKET }}
+          OBJECT_STORE_ACCESS_KEY: ${{ secrets.OBJECT_STORE_ACCESS_KEY }}
+          OBJECT_STORE_SECRET_KEY: ${{ secrets.OBJECT_STORE_SECRET_KEY }}
+          OBJECT_STORE_REGION: auto
 
   sql-lint:
     name: Lint SQL Files

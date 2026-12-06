@@ -53,6 +53,10 @@ This lakehouse ingests data from the following external and internal sources:
 
 These sources are orchestrated through the ingestion modules in `ingestion/alpha_vantage.py` and `ingestion/fred.py`, and then transformed into the bronze → silver → gold medallion pipeline. Equibles pages land through `ingestion/equibles_insider.py` into the same bronze layout. Read [the Equibles terms](docs/explanation/equibles-terms.md) before showing any Equibles-derived figure outside this machine.
 
+## Object store
+
+Bronze files can land on local disk, in RustFS through Compose, or in a private R2 bucket. One `put_if_absent` call gives the same write-once rule on all three. Follow [switch the bronze store](docs/how-to/configure-object-store.md) to change targets, and read [the object store reference](docs/reference/object-store.md) for the variables and checks.
+
 ## Key Design Decisions
 
 ### Why land raw JSON in bronze?
@@ -198,7 +202,7 @@ marketfeed_lakehouse/
 ├── LICENSE                   # MIT license
 ├── QUICKSTART.md             # Detailed end-to-end runbook
 ├── README.md                 # Project overview and usage
-├── docker-compose.yml        # Optional MinIO and PostgreSQL services
+├── docker-compose.yml        # RustFS object store and PostgreSQL services
 ├── requirements.txt          # Python, Airflow, dbt, testing, and quality dependencies
 ├── dags/                     # Airflow orchestration
 │   ├── marketfeed_bronze_dag.py
@@ -217,6 +221,9 @@ marketfeed_lakehouse/
 │   ├── seeds/                # Company metadata CSV
 │   └── snapshots/            # SCD Type 2 company snapshot
 ├── docs/data_model.md        # Data model reference
+├── docs/how-to/              # Task recipes, including store switching
+├── docs/reference/           # Configuration and object store reference
+├── docs/explanation/         # Equibles terms and data limits
 ├── great_expectations/      # Data quality checks
 │   └── checks/freshness_check.py
 ├── infra/                    # Terraform infrastructure definitions
@@ -225,13 +232,22 @@ marketfeed_lakehouse/
 ├── ingestion/                # API clients and bronze landing logic
 │   ├── __init__.py
 │   ├── alpha_vantage.py
-│   └── fred.py
+│   ├── equibles.py
+│   ├── equibles_insider.py
+│   ├── fred.py
+│   └── object_store.py
 ├── scripts/                  # Development and CI utilities
-│   └── seed_ci_fixtures.py   # Generates synthetic bronze Parquet fixtures
-└── tests/                    # Ingestion unit tests
+│   ├── seed_ci_fixtures.py   # Generates synthetic bronze Parquet fixtures
+│   ├── init_bucket.py        # Creates a bucket on an S3 target
+│   └── check_object_store.py # Smoke test for the S3 calls we use
+└── tests/                    # Ingestion and DAG import tests
   ├── conftest.py
   ├── test_alpha_vantage.py
-  └── test_fred.py
+  ├── test_dag_imports.py
+  ├── test_equibles.py
+  ├── test_equibles_insider.py
+  ├── test_fred.py
+  └── test_object_store.py
 ```
 
 Runtime data and generated files are intentionally not part of the source tree:

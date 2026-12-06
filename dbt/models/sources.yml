@@ -8,7 +8,7 @@ sources:
       - name: daily_prices_raw
         description: "Raw Alpha Vantage daily price data"
         meta:
-          external_location: "read_parquet('../data/bronze/daily_prices_raw/**/*.parquet', hive_partitioning=1)"
+          external_location: "read_parquet('{{ env_var('BRONZE_ROOT', '../data/bronze') }}/daily_prices_raw/**/*.parquet', hive_partitioning=1)"
         columns:
           - name: ticker
             description: "Stock ticker symbol"
@@ -22,7 +22,7 @@ sources:
       - name: fred_series_raw
         description: "Raw FRED macroeconomic indicator data"
         meta:
-          external_location: "read_parquet('../data/bronze/fred_series_raw/**/*.parquet', hive_partitioning=1)"
+          external_location: "read_parquet('{{ env_var('BRONZE_ROOT', '../data/bronze') }}/fred_series_raw/**/*.parquet', hive_partitioning=1)"
         columns:
           - name: series_id
             description: "FRED series identifier"

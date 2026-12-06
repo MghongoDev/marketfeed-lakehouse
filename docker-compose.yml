@@ -1,23 +1,22 @@
-version: '3.8'
-
 services:
-  minio:
-    image: minio/minio:latest
-    container_name: marketfeed-minio
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    container_name: marketfeed-objectstore
+    command: ["rustfs", "server", "/data", "--address", ":9000", "--console-enable", "--console-address", ":9001"]
     ports:
       - "9000:9000"
       - "9001:9001"
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
-    command: server /data --console-address ":9001"
+      RUSTFS_ACCESS_KEY: ${OBJECT_STORE_ACCESS_KEY:-marketfeed}
+      RUSTFS_SECRET_KEY: ${OBJECT_STORE_SECRET_KEY:-marketfeed_local_key}
+      RUSTFS_VOLUMES: /data
     volumes:
-      - minio-data:/data
+      - rustfs-data:/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD-SHELL", "busybox wget -q -O /dev/null http://localhost:9000/ || exit 1"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
 
   postgres:
     image: postgres:15-alpine
@@ -37,7 +36,7 @@ services:
       retries: 5
 
 volumes:
-  minio-data:
+  rustfs-data:
     driver: local
   pg-data:
     driver: local

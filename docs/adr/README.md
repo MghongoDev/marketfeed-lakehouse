@@ -6,5 +6,6 @@ The project records decisions that are costly to reverse. Each record states the
 | --- | --- | --- |
 | [0001 Airflow 3 DAG API](0001-airflow-3-dag-api.md) | Use the Airflow 3 DAG API and check DAG imports in CI | Accepted |
 | [0002 Land bronze files once](0002-write-once-bronze.md) | Store bronze objects through `put_if_absent` on local files and S3 | Accepted |
+| [0003 RustFS for local S3 testing](0003-rustfs-local-store.md) | Replace MinIO with pinned RustFS and smoke-test S3 calls in CI | Accepted |
 
 Write a new record when a choice changes. Keep the old record and mark it superseded.
