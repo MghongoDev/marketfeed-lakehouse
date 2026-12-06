@@ -1,7 +1,7 @@
 """DAG import checks for the pinned Airflow version."""
 from pathlib import Path
 
-from airflow.models import DagBag
+from airflow.dag_processing.dagbag import DagBag
 
 
 DAG_FOLDER = Path(__file__).resolve().parents[1] / "dags"

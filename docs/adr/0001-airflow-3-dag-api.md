@@ -10,7 +10,7 @@ Accepted, 2026-12-06
 
 ## Decision
 
-Import `PythonOperator` and `BashOperator` from `airflow.providers.standard.operators`, use `schedule`, drop `provide_context`, and give both DAGs UTC-aware start dates. A test loads the DAG folder and asserts both DAG ids are present as well as an empty `import_errors` map. CI runs that test under the pinned Airflow version.
+Import `PythonOperator` and `BashOperator` from `airflow.providers.standard.operators`, use `schedule`, drop `provide_context`, and give both DAGs UTC-aware start dates. A test loads the DAG folder and asserts both DAG ids are present as well as an empty `import_errors` map. CI runs that test under the pinned Airflow version. In Airflow 3.3.1 `DagBag` lives in `airflow.dag_processing.dagbag`, not `airflow.models`. Its constructor takes an explicit `dag_folder` and has no `include_examples` argument, so the test passes only our DAG directory.
 
 ## Alternatives considered
 
