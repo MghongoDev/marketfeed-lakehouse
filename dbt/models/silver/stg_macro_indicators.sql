@@ -14,7 +14,7 @@
 
 with bronze_raw as (
 
-    select * from read_parquet('../data/bronze/fred_series_raw/**/*.parquet', hive_partitioning = 1)
+    select * from {{ source('bronze', 'fred_series_raw') }}
 
 ),
 

@@ -52,6 +52,59 @@ source: STRING           -- 'fred'
 
 **Grain:** One row per API call (one per series per day)
 
+### equibles_insider_raw
+
+**Purpose:** Raw insider transaction pages from Equibles
+
+**Schema:**
+```
+ticker: STRING             -- Stock symbol
+run_id: STRING             -- Groups pages from one DAG run
+ingested_at: TIMESTAMP     -- UTC ingest timestamp
+request_start_date: DATE   -- First day in the requested window
+request_end_date: DATE     -- Last day in the requested window
+has_more: BOOLEAN          -- Whether the provider has another page
+payload: JSON              -- Complete page response
+```
+
+**Partitioning:** `ingest_date=YYYY-MM-DD`
+
+**Grain:** One row per page per pull
+
+### equibles_prices_raw
+
+**Purpose:** Raw split-adjusted price pages from Equibles
+
+**Schema:**
+```
+ticker: STRING             -- Stock symbol
+run_id: STRING             -- Groups pages from one pull
+ingested_at: TIMESTAMP
+has_more: BOOLEAN
+payload: JSON              -- Complete page response with data and meta
+```
+
+**Partitioning:** `ingest_date=YYYY-MM-DD`
+
+**Grain:** One row per page per pull
+
+### equibles_splits_raw
+
+**Purpose:** Raw split list pages from Equibles
+
+**Schema:**
+```
+ticker: STRING
+run_id: STRING
+ingested_at: TIMESTAMP
+has_more: BOOLEAN
+payload: JSON
+```
+
+**Partitioning:** `ingest_date=YYYY-MM-DD`
+
+**Grain:** One row per page per pull
+
 ---
 
 ## Silver Layer
@@ -109,6 +162,107 @@ last_updated_at: TIMESTAMP
 - Filter out FRED's `.` missing value sentinel
 - Type coercion
 - Deduplication
+
+### stg_insider_transactions
+
+**Purpose:** Typed insider rows from the authoritative complete pull
+
+**Business Key:** `(natural_key, dup_seq)`
+
+**Schema:**
+```
+natural_key: STRING          -- Hash of fields a correction does not change
+dup_seq: INTEGER             -- Separates identical rows in one pull
+first_seen_filing_date: DATE -- Earliest filing date across pulls
+ticker: STRING
+transaction_date: DATE
+filing_date: DATE
+insider_name: STRING
+role: STRING
+transaction_type: STRING
+transaction_code: STRING
+is_open_market_trade: BOOLEAN
+is_rule_10b5_1: BOOLEAN
+shares: BIGINT
+price_per_share: DOUBLE
+trade_value: DOUBLE
+shares_owned_after: BIGINT
+security_kind: STRING
+security_title: STRING
+ownership_form: STRING
+run_id: STRING
+ingested_at: TIMESTAMP
+```
+
+**Grain:** One row per natural key and duplicate counter
+
+**Transformations:**
+- Parse the page payload into typed rows
+- Keep the newest complete run whose window covers each transaction date
+- Keep the earliest filing date seen for the natural key
+
+**Tests:**
+- `not_null` on key and date columns
+- Unique combination of (natural_key, dup_seq)
+- Accepted values `P` and `S` for transaction code
+- Relationship from ticker to `dim_company`
+
+### stg_equibles_prices
+
+**Purpose:** Split-adjusted price series from the latest complete pull
+
+**Business Key:** `(ticker, trade_date)`
+
+**Schema:**
+```
+ticker: STRING
+trade_date: DATE
+open_price: DOUBLE
+high_price: DOUBLE
+low_price: DOUBLE
+close_price: DOUBLE
+adjusted_close: DOUBLE
+volume: BIGINT
+run_id: STRING
+ingested_at: TIMESTAMP
+```
+
+**Grain:** One row per (ticker, trade_date)
+
+**Transformations:**
+- Parse the page payload into typed rows
+- Keep the whole series from the latest complete pull per ticker
+- Do not mix pages from two pulls
+
+**Tests:**
+- `not_null` on ticker, trade_date and adjusted_close
+- Unique combination of (ticker, trade_date)
+
+### stg_equibles_splits
+
+**Purpose:** Current split list from the latest pull
+
+**Business Key:** `(ticker, effective_date)`
+
+**Schema:**
+```
+ticker: STRING
+effective_date: DATE
+numerator: BIGINT
+denominator: BIGINT
+price_history_adjusted: BOOLEAN
+run_id: STRING
+ingested_at: TIMESTAMP
+```
+
+**Grain:** One row per split in the latest pull
+
+**Transformations:**
+- Parse the page payload into typed rows
+- Keep the latest pull per ticker
+
+**Tests:**
+- `not_null` on ticker and effective_date
 
 ### dim_company (SCD Type 2)
 
@@ -222,6 +376,103 @@ left join macro mc
 ```
 
 Macro indicators are monthly/quarterly, but market data is daily. The as-of join matches each daily record to the most recent prior macro observation, preventing null rows for dates between macro releases.
+
+### insider_activity_by_ticker
+
+**Purpose:** Weekly open-market insider activity by ticker
+
+**Grain:** One row per (ticker, week_start)
+
+**Schema:**
+```
+ticker: STRING
+week_start: DATE
+buy_value: DOUBLE
+sell_value: DOUBLE
+net_value: DOUBLE
+distinct_buyers: INTEGER
+distinct_sellers: INTEGER
+buy_value_excluding_10b5_1: DOUBLE
+sell_value_excluding_10b5_1: DOUBLE
+cluster_buy: BOOLEAN          -- Three or more buyers in a 30-day window
+```
+
+**Transformations:**
+- Filter to open-market trades
+- Group by ticker and Monday of the transaction week
+- Treat a null 10b5-1 flag as not a 10b5-1 trade
+- Flag a cluster when at least three distinct buyers appear from 30 days before the week start through the week end
+
+**Tests:**
+- `not_null` on ticker, week_start and net_value
+- Unique combination of (ticker, week_start)
+
+### price_vs_insider_activity
+
+**Purpose:** Forward returns after the first filing date seen for a trade
+
+**Grain:** One row per silver insider row. A natural key can repeat when one
+pull contains identical rows.
+
+**Schema:**
+```
+natural_key: STRING
+ticker: STRING
+filing_date: DATE             -- First filing date seen for the trade
+entry_date: DATE              -- First trading day after the filing
+transaction_code: STRING
+trade_value: DOUBLE
+split_unadjusted: BOOLEAN
+return_1d: DOUBLE
+return_5d: DOUBLE
+return_20d: DOUBLE
+benchmark_return_1d: DOUBLE
+benchmark_return_5d: DOUBLE
+benchmark_return_20d: DOUBLE
+```
+
+**Transformations:**
+- Enter on the first trading row after the filing date
+- Measure returns over 1, 5 and 20 trading rows
+- Use the equal-weight mean of tracked tickers as the benchmark
+- Null the return when the price row does not exist
+- Null the return and benchmark when an unadjusted split falls inside the window
+
+**Tests:**
+- `not_null` on natural_key, filing_date and entry_date
+- Relationship from natural_key to `stg_insider_transactions`
+- Entry date is after the filing date
+- A filing date is not before the transaction date
+- An unadjusted split has no return
+- A return is present only when a later price exists
+
+### insider_macro_context
+
+**Purpose:** Monthly insider net value with the latest known FRED observation
+
+**Grain:** One row per (ticker, month_start)
+
+**Schema:**
+```
+ticker: STRING
+month_start: DATE
+net_value: DOUBLE
+transaction_count: INTEGER
+fed_funds_rate: DOUBLE
+cpi: DOUBLE
+unemployment_rate: DOUBLE
+gdp: DOUBLE
+macro_observation_date: DATE
+```
+
+**Transformations:**
+- Aggregate open-market trades by ticker and month
+- Pivot the four FRED series to one row per observation date
+- Join the latest observation on or before the month start
+
+**Tests:**
+- `not_null` on ticker, month_start and net_value
+- Unique combination of (ticker, month_start)
 
 ---
 

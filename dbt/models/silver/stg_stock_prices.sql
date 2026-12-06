@@ -18,13 +18,12 @@
 */
 
 /*
-    Bronze raw_payload is stored as a native Parquet STRUCT (pandas serializes the
-    API dict), so it must be stringified to proper JSON before the JSONPath extraction
-    below can work. We also read each ingest_date partition independently and union them,
-    because different ingestion days carry slightly different "Time Series (Daily)" keys,
-    which DuckDB cannot cast between when globbing the whole tree in one pass.
+    Bronze raw_payload is stored as a native Parquet STRUCT, so it must be
+    stringified before JSONPath extraction. Each ingest_date partition is read
+    on its own because partitions carry different Time Series date keys.
 */
-{%- set partitions = get_bronze_partitions('../data/bronze/daily_prices_raw/**/*.parquet') -%}
+{%- set bronze_root = env_var('BRONZE_ROOT', '../data/bronze') -%}
+{%- set partitions = get_bronze_partitions(bronze_root ~ '/daily_prices_raw/**/*.parquet') -%}
 
 with bronze_raw as (
 
@@ -37,7 +36,8 @@ with bronze_raw as (
             ingested_at
         from
             read_parquet(
-                '../data/bronze/daily_prices_raw/ingest_date={{ partition }}/**/*.parquet', hive_partitioning = 1
+                '{{ bronze_root }}/daily_prices_raw/ingest_date={{ partition }}/**/*.parquet',
+                hive_partitioning = 1
             )
     {%- endfor %}
 

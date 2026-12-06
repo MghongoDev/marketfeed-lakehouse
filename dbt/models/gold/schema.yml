@@ -67,3 +67,73 @@ models:
         description: "Federal funds rate (as-of join)"
       - name: unemployment_rate
         description: "Unemployment rate (as-of join)"
+
+  - name: insider_activity_by_ticker
+    description: |
+      Weekly open-market insider buys, sells, net value and cluster-buy flag.
+      A null Rule 10b5-1 flag is treated as not a 10b5-1 trade.
+    columns:
+      - name: ticker
+        description: "Stock ticker"
+        tests:
+          - not_null
+      - name: week_start
+        description: "Monday of the transaction week"
+        tests:
+          - not_null
+      - name: net_value
+        description: "Open-market buy value minus sell value"
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns:
+            - ticker
+            - week_start
+
+  - name: price_vs_insider_activity
+    description: |
+      Forward returns after the first filing date seen for each open-market
+      trade. Returns are null when the price does not exist yet or an
+      unadjusted split falls inside the window.
+    columns:
+      - name: natural_key
+        description: "Insider row key from silver"
+        tests:
+          - not_null
+          - relationships:
+              to: ref('stg_insider_transactions')
+              field: natural_key
+      - name: filing_date
+        description: "First filing date seen for the trade"
+        tests:
+          - not_null
+      - name: entry_date
+        description: "First trading day after the filing date"
+        tests:
+          - not_null
+      - name: split_unadjusted
+        description: "True when an unadjusted split affects the return window"
+
+  - name: insider_macro_context
+    description: |
+      Monthly insider net value with the latest FRED observation known at
+      that month. Results are exploratory, not investment advice.
+    columns:
+      - name: ticker
+        description: "Stock ticker"
+        tests:
+          - not_null
+      - name: month_start
+        description: "First day of the insider month"
+        tests:
+          - not_null
+      - name: net_value
+        description: "Monthly open-market net value"
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns:
+            - ticker
+            - month_start

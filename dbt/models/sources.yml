@@ -32,3 +32,45 @@ sources:
             description: "UTC timestamp when data was ingested"
           - name: source
             description: "Source system (fred)"
+
+      - name: equibles_insider_raw
+        description: "Raw Equibles insider pages, one row per API page"
+        meta:
+          external_location: "read_parquet('{{ env_var('BRONZE_ROOT', '../data/bronze') }}/equibles_insider_raw/**/*.parquet', hive_partitioning=1)"
+        columns:
+          - name: ticker
+            description: "Stock ticker from the request"
+          - name: run_id
+            description: "Hash of the requested date window"
+          - name: payload
+            description: "API response body as JSON text"
+          - name: has_more
+            description: "Whether the API reported another page"
+          - name: ingested_at
+            description: "UTC timestamp when the page landed"
+
+      - name: equibles_prices_raw
+        description: "Raw Equibles price pages, re-pulled in full each week"
+        meta:
+          external_location: "read_parquet('{{ env_var('BRONZE_ROOT', '../data/bronze') }}/equibles_prices_raw/**/*.parquet', hive_partitioning=1)"
+        columns:
+          - name: ticker
+            description: "Stock ticker from the request"
+          - name: run_id
+            description: "Hash of the requested date window"
+          - name: payload
+            description: "API response body as JSON text"
+          - name: has_more
+            description: "Whether the API reported another page"
+
+      - name: equibles_splits_raw
+        description: "Raw Equibles split responses"
+        meta:
+          external_location: "read_parquet('{{ env_var('BRONZE_ROOT', '../data/bronze') }}/equibles_splits_raw/**/*.parquet', hive_partitioning=1)"
+        columns:
+          - name: ticker
+            description: "Stock ticker from the request"
+          - name: run_id
+            description: "Hash of the requested window"
+          - name: payload
+            description: "API response body as JSON text"

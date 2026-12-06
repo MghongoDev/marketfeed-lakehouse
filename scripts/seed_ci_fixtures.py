@@ -11,6 +11,8 @@ compares the latest ingest partition against date.today(). A hardcoded date
 would make the freshness gate fail in CI.
 """
 import argparse
+import hashlib
+import json
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -108,6 +110,135 @@ def create_sample_fred_data(
         print(f"Created {output_file}")
 
 
+def _fixture_run_id(ticker, start, end):
+    return hashlib.sha1(f"{ticker}|{start}|{end}".encode("utf-8")).hexdigest()[:12]
+
+
+def _bronze_page(ticker, endpoint, start, end, offset, has_more, payload,
+                 run_id, ingest_date, ingested_at, remaining):
+    body = json.dumps(payload)
+    return {
+        "source": "equibles",
+        "endpoint": endpoint,
+        "ticker": ticker,
+        "request_start_date": start,
+        "request_end_date": end,
+        "request_offset": offset,
+        "has_more": has_more,
+        "http_status": 200,
+        "rate_limit_remaining": remaining,
+        "run_id": run_id,
+        "ingested_at": ingested_at,
+        "payload_sha256": hashlib.sha256(body.encode("utf-8")).hexdigest(),
+        "payload": body,
+    }
+
+
+def _insider_row(ticker, name, code, trade_date, filing_date, price, shares):
+    return {
+        "transactionDate": trade_date,
+        "filingDate": filing_date,
+        "insiderName": name,
+        "role": "Fixture Role",
+        "transactionType": "Purchase" if code == "P" else "Sale",
+        "transactionCode": code,
+        "isOpenMarketTrade": True,
+        "isRule10b5One": False,
+        "shares": shares,
+        "pricePerShare": price,
+        "value": shares * price,
+        "sharesOwnedAfter": 1000,
+        "securityKind": "Non-derivative",
+        "securityTitle": "Common",
+        "ownershipForm": "Direct",
+    }
+
+
+def create_sample_equibles_data(
+    ingest_date: date | None = None,
+    output_root: Path | str = Path("data/bronze"),
+):
+    """Create synthetic Equibles bronze pages for the insider marts."""
+    ingest_date = ingest_date or date.today()
+    partition = f"ingest_date={ingest_date.isoformat()}"
+    tickers = ["AAPL", "MSFT", "GOOGL"]
+    prices = {"AAPL": 100.0, "MSFT": 110.0, "GOOGL": 120.0}
+    first_at = datetime.combine(ingest_date, datetime.min.time()).isoformat()
+    later_at = datetime.combine(ingest_date, datetime.min.time()).replace(hour=1).isoformat()
+
+    for ticker in tickers:
+        base = prices[ticker]
+        buy = _insider_row(
+            ticker, f"Fixture Buyer {ticker}", "P",
+            "2026-10-05", "2026-10-07", base, 100,
+        )
+        sell = _insider_row(
+            ticker, f"Fixture Seller {ticker}", "S",
+            "2026-10-20", "2026-10-22", base + 5, 50,
+        )
+        corrected = dict(buy, filingDate="2026-10-09")
+
+        run_a = _fixture_run_id(ticker, "2026-10-01", "2026-10-31")
+        run_b = _fixture_run_id(ticker, "2026-10-01", "2026-11-15")
+        pages = [
+            ("equibles_insider_raw", _bronze_page(
+                ticker, "insider-transactions", "2026-10-01", "2026-10-31",
+                0, True, {"data": [buy], "meta": {"hasMore": True}},
+                run_a, partition.split("=")[1], first_at, 9800,
+            ), f"{ticker}_{run_a}_000000.parquet"),
+            ("equibles_insider_raw", _bronze_page(
+                ticker, "insider-transactions", "2026-10-01", "2026-10-31",
+                1, False, {"data": [sell], "meta": {"hasMore": False}},
+                run_a, partition.split("=")[1], first_at, 9799,
+            ), f"{ticker}_{run_a}_000001.parquet"),
+            ("equibles_insider_raw", _bronze_page(
+                ticker, "insider-transactions", "2026-10-01", "2026-11-15",
+                0, False, {"data": [corrected, sell], "meta": {"hasMore": False}},
+                run_b, partition.split("=")[1], later_at, 9798,
+            ), f"{ticker}_{run_b}_000000.parquet"),
+        ]
+
+        trade_days = pd.bdate_range("2026-09-01", "2026-11-30")
+        price_rows = [
+            {
+                "date": day.date().isoformat(),
+                "open": base,
+                "high": base + 2,
+                "low": base - 2,
+                "close": base + 1,
+                "adjustedClose": base + 1 + index * 0.1,
+                "volume": 1000000 + index * 100,
+            }
+            for index, day in enumerate(trade_days)
+        ]
+        price_run = _fixture_run_id(ticker, "2026-09-01", "2026-11-30")
+        pages.append(("equibles_prices_raw", _bronze_page(
+            ticker, "prices", "2026-09-01", "2026-11-30", 0, False,
+            {"ticker": ticker, "currency": "USD", "data": price_rows,
+             "meta": {"hasMore": False}},
+            price_run, partition.split("=")[1], first_at, 9797,
+        ), f"{ticker}_{price_run}_000000.parquet"))
+
+        split_run = _fixture_run_id("splits", "all", "all")
+        adjusted = ticker != "AAPL"
+        split_rows = [{
+            "effectiveDate": "2026-10-15",
+            "numerator": 2,
+            "denominator": 1,
+            "priceHistoryAdjusted": adjusted,
+        }]
+        pages.append(("equibles_splits_raw", _bronze_page(
+            ticker, "splits", "", "", 0, False,
+            {"data": split_rows, "meta": {"hasMore": False}},
+            split_run, partition.split("=")[1], first_at, 9796,
+        ), f"{ticker}_{split_run}_000000.parquet"))
+
+        for table, record, filename in pages:
+            output_dir = Path(output_root) / table / partition
+            output_dir.mkdir(parents=True, exist_ok=True)
+            pd.DataFrame([record]).to_parquet(output_dir / filename, index=False)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Generate sample bronze data for CI")
     parser.add_argument(
@@ -126,4 +257,5 @@ if __name__ == "__main__":
     print("Generating sample bronze data for CI...")
     create_sample_price_data(ingest_date=args.ingest_date, output_root=args.output_root)
     create_sample_fred_data(ingest_date=args.ingest_date, output_root=args.output_root)
+    create_sample_equibles_data(ingest_date=args.ingest_date, output_root=args.output_root)
     print("✓ CI fixtures generated successfully")

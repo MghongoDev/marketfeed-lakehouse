@@ -70,3 +70,84 @@ models:
           combination_of_columns:
             - series_id
             - observation_date
+
+  - name: stg_insider_transactions
+    description: |
+      Typed insider rows from the authoritative complete pull for each
+      transaction date. Corrections keep their original filing date in
+      first_seen_filing_date.
+    columns:
+      - name: natural_key
+        description: "Stable key built from fields a correction does not change"
+        tests:
+          - not_null
+      - name: ticker
+        description: "Stock ticker"
+        tests:
+          - not_null
+          - relationships:
+              to: ref('dim_company')
+              field: ticker
+      - name: transaction_date
+        description: "Day of the insider transaction"
+        tests:
+          - not_null
+      - name: filing_date
+        description: "Filing day reported by the latest pull"
+        tests:
+          - not_null
+      - name: first_seen_filing_date
+        description: "Earliest filing day seen for this natural key"
+        tests:
+          - not_null
+      - name: transaction_code
+        description: "SEC transaction code"
+        tests:
+          - accepted_values:
+              values: ['P', 'S']
+      - name: dup_seq
+        description: "Counter for identical keys inside one pull"
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns:
+            - natural_key
+            - dup_seq
+
+  - name: stg_equibles_prices
+    description: |
+      Split-adjusted price series from the latest complete Equibles pull.
+      adjusted_close also includes dividends and is restated by the provider.
+    columns:
+      - name: ticker
+        description: "Stock ticker"
+        tests:
+          - not_null
+      - name: trade_date
+        description: "Trading date"
+        tests:
+          - not_null
+      - name: adjusted_close
+        description: "Close adjusted for splits and dividends"
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns:
+            - ticker
+            - trade_date
+
+  - name: stg_equibles_splits
+    description: "Current split list from the latest Equibles pull"
+    columns:
+      - name: ticker
+        description: "Stock ticker"
+        tests:
+          - not_null
+      - name: effective_date
+        description: "Date the split took effect"
+        tests:
+          - not_null
+      - name: price_history_adjusted
+        description: "Whether the provider restated older prices for this split"

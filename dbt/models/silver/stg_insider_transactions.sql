@@ -1,0 +1,165 @@
+{{
+  config(
+    materialized='table'
+  )
+}}
+
+/*
+  Silver: typed insider transactions from raw Equibles pages.
+
+  Bronze keeps every pull. This model keeps rows from the latest complete pull
+  whose request window covers the transaction date. A correction changes the
+  filing date, so first_seen_filing_date comes from the earliest pull for the
+  same natural key.
+*/
+
+with pages as (
+
+    select
+        ticker,
+        run_id,
+        ingested_at,
+        cast(request_start_date as date) as request_start_date,
+        cast(request_end_date as date) as request_end_date,
+        coalesce(has_more, false) as has_more,
+        json_transform(
+            payload::json -> '$.data',
+            '[{
+                "transactionDate":"DATE",
+                "filingDate":"DATE",
+                "insiderName":"VARCHAR",
+                "role":"VARCHAR",
+                "transactionType":"VARCHAR",
+                "transactionCode":"VARCHAR",
+                "isOpenMarketTrade":"BOOLEAN",
+                "isRule10b5One":"BOOLEAN",
+                "shares":"BIGINT",
+                "pricePerShare":"DOUBLE",
+                "value":"DOUBLE",
+                "sharesOwnedAfter":"BIGINT",
+                "securityKind":"VARCHAR",
+                "securityTitle":"VARCHAR",
+                "ownershipForm":"VARCHAR"
+            }]'
+        ) as rows
+    from {{ source('bronze', 'equibles_insider_raw') }}
+
+),
+
+typed as (
+
+    select
+        p.ticker,
+        p.run_id,
+        p.ingested_at,
+        p.request_start_date,
+        p.request_end_date,
+        p.has_more,
+        r."transactionDate" as transaction_date,
+        r."filingDate" as filing_date,
+        r."insiderName" as insider_name,
+        r."role" as role,
+        r."transactionType" as transaction_type,
+        r."transactionCode" as transaction_code,
+        r."isOpenMarketTrade" as is_open_market_trade,
+        r."isRule10b5One" as is_rule_10b5_1,
+        r."shares" as shares,
+        r."pricePerShare" as price_per_share,
+        r."value" as trade_value,
+        r."sharesOwnedAfter" as shares_owned_after,
+        r."securityKind" as security_kind,
+        r."securityTitle" as security_title,
+        r."ownershipForm" as ownership_form
+    from pages as p, unnest(p.rows) as u(r)
+
+),
+
+keyed as (
+
+    select
+        md5(concat_ws(
+            '|', ticker, insider_name, cast(transaction_date as varchar),
+            transaction_code, security_title, security_kind, ownership_form,
+            cast(shares as varchar), cast(price_per_share as varchar)
+        )) as natural_key,
+        row_number() over (
+            partition by
+                md5(concat_ws(
+                    '|', ticker, insider_name, cast(transaction_date as varchar),
+                    transaction_code, security_title, security_kind, ownership_form,
+                    cast(shares as varchar), cast(price_per_share as varchar)
+                )), run_id
+            order by ingested_at, insider_name
+        ) as dup_seq,
+        min(filing_date) over (
+            partition by
+                md5(concat_ws(
+                    '|', ticker, insider_name, cast(transaction_date as varchar),
+                    transaction_code, security_title, security_kind, ownership_form,
+                    cast(shares as varchar), cast(price_per_share as varchar)
+                ))
+        ) as first_seen_filing_date,
+        *
+    from typed
+
+),
+
+complete_runs as (
+
+    select
+        ticker,
+        run_id,
+        min(ingested_at) as run_at,
+        min(request_start_date) as window_start,
+        max(request_end_date) as window_end
+    from keyed
+    group by ticker, run_id
+    having bool_or(not has_more)
+
+),
+
+cover as (
+
+    select
+        dates.ticker,
+        dates.transaction_date,
+        runs.run_id,
+        row_number() over (
+            partition by dates.ticker, dates.transaction_date
+            order by runs.run_at desc
+        ) as rn
+    from (select distinct ticker, transaction_date from keyed) as dates
+    join complete_runs as runs
+        on runs.ticker = dates.ticker
+        and dates.transaction_date between runs.window_start and runs.window_end
+
+)
+
+select
+    k.natural_key,
+    k.dup_seq,
+    k.first_seen_filing_date,
+    k.ticker,
+    k.transaction_date,
+    k.filing_date,
+    k.insider_name,
+    k.role,
+    k.transaction_type,
+    k.transaction_code,
+    k.is_open_market_trade,
+    k.is_rule_10b5_1,
+    k.shares,
+    k.price_per_share,
+    k.trade_value,
+    k.shares_owned_after,
+    k.security_kind,
+    k.security_title,
+    k.ownership_form,
+    k.run_id,
+    k.ingested_at
+from keyed as k
+join cover as v
+    on v.ticker = k.ticker
+    and v.transaction_date = k.transaction_date
+    and v.run_id = k.run_id
+    and v.rn = 1

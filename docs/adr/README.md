@@ -8,5 +8,6 @@ The project records decisions that are costly to reverse. Each record states the
 | [0002 Land bronze files once](0002-write-once-bronze.md) | Store bronze objects through `put_if_absent` on local files and S3 | Accepted |
 | [0003 RustFS for local S3 testing](0003-rustfs-local-store.md) | Replace MinIO with pinned RustFS and smoke-test S3 calls in CI | Accepted |
 | [0004 Skip on Equibles budget exhaustion](0004-equibles-budget-skip.md) | Record a budget stop as a skipped task, not a failure | Accepted |
+| [0005 Build silver from the latest complete Equibles pull](0005-authoritative-equibles-snapshot.md) | Keep one complete pull per ticker and preserve the first filing date | Accepted |
 
 Write a new record when a choice changes. Keep the old record and mark it superseded.
