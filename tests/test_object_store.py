@@ -108,3 +108,45 @@ def test_build_store_rejects_an_unknown_provider(monkeypatch):
 
     with pytest.raises(ValueError, match="OBJECT_STORE_PROVIDER"):
         build_store()
+
+
+class _PrefixClient:
+    """Answers a list call with one key under the requested prefix."""
+
+    def __init__(self):
+        self.put_calls = []
+        self.list_calls = []
+
+    def put_object(self, **kwargs):
+        self.put_calls.append(kwargs)
+
+    def list_objects_v2(self, **kwargs):
+        self.list_calls.append(kwargs)
+        return {
+            "Contents": [{"Key": kwargs["Prefix"] + "2026-12-06/a.parquet"}],
+            "IsTruncated": False,
+        }
+
+
+def test_s3_prefix_is_added_on_write_and_removed_on_list():
+    client = _PrefixClient()
+    store = S3Store("bucket", "http://localhost:9000", "key", "secret",
+                    prefix="bronze", client=client)
+
+    store.put_if_absent("equibles_insider_raw/a.parquet", b"data")
+    keys = store.list_keys("equibles_insider_raw/ingest_date=")
+
+    assert client.put_calls[0]["Key"] == "bronze/equibles_insider_raw/a.parquet"
+    assert client.list_calls[0]["Prefix"] == "bronze/equibles_insider_raw/ingest_date="
+    assert keys == ["equibles_insider_raw/ingest_date=2026-12-06/a.parquet"]
+
+
+def test_build_store_puts_s3_objects_under_bronze_by_default(monkeypatch):
+    monkeypatch.setenv("OBJECT_STORE_PROVIDER", "s3")
+    monkeypatch.setenv("OBJECT_STORE_BUCKET", "marketfeed")
+    monkeypatch.setenv("OBJECT_STORE_ENDPOINT", "http://localhost:9000")
+    monkeypatch.setenv("OBJECT_STORE_ACCESS_KEY", "key")
+    monkeypatch.setenv("OBJECT_STORE_SECRET_KEY", "secret")
+    monkeypatch.delenv("OBJECT_STORE_PREFIX", raising=False)
+
+    assert build_store().prefix == "bronze"

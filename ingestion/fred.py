@@ -6,7 +6,7 @@ import os
 import requests
 import pandas as pd
 from datetime import datetime, timezone
-from pathlib import Path
+from ingestion.object_store import build_store, put_frame
 from typing import Dict, Any, List
 
 
@@ -62,48 +62,44 @@ def fetch_series(series_id: str) -> Dict[Any, Any]:
     return data
 
 
-def land_to_bronze(series_id: str, raw_response: Dict[Any, Any], bronze_path: str = "./data/bronze") -> Path:
+def land_to_bronze(series_id: str, raw_response: Dict[Any, Any], store) -> str:
     """
-    Land raw FRED API response as-is, partitioned by ingestion date.
+    Land the raw FRED response once, partitioned by ingestion date.
 
-    Args:
-        series_id: FRED series identifier
-        raw_response: Raw API response dict
-        bronze_path: Base path for bronze layer storage
+    Writes through the ObjectStore, so the same call lands on local files,
+    RustFS or R2. Never transform here: bronze is the copy to reprocess from.
+    See docs/adr/0002-write-once-bronze.md.
 
     Returns:
-        Path to the written file
+        The object key, relative to the bronze root
     """
     ingest_ts = datetime.now(timezone.utc)
     partition = ingest_ts.strftime("%Y-%m-%d")
-    out_dir = Path(bronze_path) / "fred_series_raw" / f"ingest_date={partition}"
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    # Create DataFrame with metadata
-    df = pd.DataFrame([{
+    frame = pd.DataFrame([{
         "series_id": series_id,
         "raw_payload": raw_response,
         "ingested_at": ingest_ts.isoformat(),
         "source": "fred",
     }])
-
-    # Write as Parquet
-    output_file = out_dir / f"{series_id}_{ingest_ts.strftime('%H%M%S')}.parquet"
-    df.to_parquet(output_file, index=False)
-
-    return output_file
+    key = (
+        f"fred_series_raw/ingest_date={partition}/"
+        f"{series_id}_{ingest_ts.strftime('%H%M%S')}.parquet"
+    )
+    put_frame(store, key, frame)
+    return key
 
 
 if __name__ == "__main__":
     # Example usage: ingest macro indicators
     from dotenv import load_dotenv
     load_dotenv()
+    store = build_store()
 
     for series_id in SERIES_IDS:
         try:
             print(f"Fetching {series_id}...")
             data = fetch_series(series_id)
-            output_path = land_to_bronze(series_id, data)
+            output_path = land_to_bronze(series_id, data, store)
             print(f"✓ Landed {series_id} to {output_path}")
         except Exception as e:
             print(f"✗ Failed to ingest {series_id}: {e}")

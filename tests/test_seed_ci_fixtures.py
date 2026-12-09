@@ -20,6 +20,7 @@ import pytest
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 from scripts.seed_ci_fixtures import (
+    create_sample_equibles_data,
     create_sample_fred_data,
     create_sample_price_data,
 )
@@ -170,3 +171,29 @@ def test_gate_exits_one_on_stale_fixtures(fixture_root):
     result = _run_gate(fixture_root)
     assert result.returncode == 1
     assert "days stale" in result.stdout
+
+
+class RecordingStore:
+    def __init__(self):
+        self.keys = []
+
+    def put_if_absent(self, key, data):
+        self.keys.append(key)
+        return True
+
+
+def test_fixtures_write_through_a_store():
+    store = RecordingStore()
+
+    create_sample_price_data(store=store)
+    create_sample_fred_data(store=store)
+    create_sample_equibles_data(store=store)
+
+    tables = {key.split("/")[0] for key in store.keys}
+    assert tables == {
+        "daily_prices_raw",
+        "fred_series_raw",
+        "equibles_insider_raw",
+        "equibles_prices_raw",
+        "equibles_splits_raw",
+    }

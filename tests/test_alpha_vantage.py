@@ -1,9 +1,13 @@
 """
 Unit tests for Alpha Vantage ingestion module.
 """
+import io
+
+import pandas as pd
 import pytest
 import responses
-from pathlib import Path
+
+from ingestion.object_store import LocalStore
 from ingestion.alpha_vantage import fetch_daily_prices, land_to_bronze
 
 
@@ -63,31 +67,38 @@ def test_fetch_daily_prices_premium_endpoint_error():
     assert "premium endpoint" in str(exc_info.value)
 
 
-def test_land_to_bronze_creates_file(tmp_path):
-    """Test that landing to bronze creates a properly structured file."""
-    mock_response = {
-        "Meta Data": {"1. Information": "Daily Prices"},
-        "Time Series (Daily)": {
-            "2026-08-28": {"4. close": "150.00"}
-        }
-    }
-
-    output_file = land_to_bronze("AAPL", mock_response, bronze_path=str(tmp_path))
-
-    assert output_file.exists()
-    assert "daily_prices_raw" in str(output_file)
-    assert "ingest_date=" in str(output_file)
-    assert output_file.suffix == ".parquet"
+PAYLOAD = {"Time Series (Daily)": {"2026-08-28": {"4. close": "150.00"}}}
 
 
-def test_land_to_bronze_partition_structure(tmp_path):
-    """Test that files are partitioned by ingestion date."""
-    mock_response = {
-        "Time Series (Daily)": {"2026-08-28": {"4. close": "150.00"}}
-    }
+class RecordingStore:
+    """Keeps every put so a test can read back what landing wrote."""
 
-    output_file = land_to_bronze("AAPL", mock_response, bronze_path=str(tmp_path))
+    def __init__(self):
+        self.objects = {}
 
-    # Verify directory structure
-    assert "ingest_date=" in str(output_file.parent)
-    assert output_file.parent.parent.name == "daily_prices_raw"
+    def put_if_absent(self, key, data):
+        if key in self.objects:
+            return False
+        self.objects[key] = data
+        return True
+
+
+def test_land_to_bronze_writes_through_the_store():
+    store = RecordingStore()
+
+    key = land_to_bronze("AAPL", PAYLOAD, store)
+
+    assert list(store.objects) == [key]
+    assert key.startswith("daily_prices_raw/ingest_date=")
+    assert key.endswith(".parquet")
+    frame = pd.read_parquet(io.BytesIO(store.objects[key]))
+    assert frame.iloc[0]["ticker"] == "AAPL"
+
+
+def test_land_to_bronze_writes_a_local_file(tmp_path):
+    key = land_to_bronze("AAPL", PAYLOAD, LocalStore(tmp_path))
+
+    path = tmp_path / key
+    assert path.exists()
+    assert path.parent.name.startswith("ingest_date=")
+    assert path.parent.parent.name == "daily_prices_raw"
