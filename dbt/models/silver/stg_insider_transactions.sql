@@ -18,6 +18,9 @@ with pages as (
     select
         ticker,
         run_id,
+        -- One request window landed on one day. A rerun of the same window
+        -- on a later day is a newer snapshot, not more rows for the same one.
+        run_id || '@' || cast(ingest_date as varchar) as pull_id,
         ingested_at,
         cast(request_start_date as date) as request_start_date,
         cast(request_end_date as date) as request_end_date,
@@ -51,6 +54,7 @@ typed as (
     select
         p.ticker,
         p.run_id,
+        p.pull_id,
         p.ingested_at,
         p.request_start_date,
         p.request_end_date,
@@ -88,7 +92,7 @@ keyed as (
                     '|', ticker, insider_name, cast(transaction_date as varchar),
                     transaction_code, security_title, security_kind, ownership_form,
                     cast(shares as varchar), cast(price_per_share as varchar)
-                )), run_id
+                )), pull_id
             order by ingested_at, insider_name
         ) as dup_seq,
         min(filing_date) over (
@@ -108,12 +112,12 @@ complete_runs as (
 
     select
         ticker,
-        run_id,
+        pull_id,
         min(ingested_at) as run_at,
         min(request_start_date) as window_start,
         max(request_end_date) as window_end
     from keyed
-    group by ticker, run_id
+    group by ticker, pull_id
     having bool_or(not has_more)
 
 ),
@@ -123,7 +127,7 @@ cover as (
     select
         dates.ticker,
         dates.transaction_date,
-        runs.run_id,
+        runs.pull_id,
         row_number() over (
             partition by dates.ticker, dates.transaction_date
             order by runs.run_at desc
@@ -162,11 +166,12 @@ select
     k.security_title,
     k.ownership_form,
     k.run_id,
+    k.pull_id,
     k.ingested_at
 from keyed as k
 inner join cover as v
     on
         k.ticker = v.ticker
         and k.transaction_date = v.transaction_date
-        and k.run_id = v.run_id
+        and k.pull_id = v.pull_id
         and v.rn = 1

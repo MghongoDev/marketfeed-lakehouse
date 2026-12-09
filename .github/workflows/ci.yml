@@ -76,8 +76,11 @@ jobs:
             pyarrow==25.0.1 \
             boto3==1.35.20
 
+      # Two days of the same request windows: silver must keep one pull
+      # per window, not count every trade twice.
       - name: Generate sample bronze data
         run: |
+          python scripts/seed_ci_fixtures.py --ingest-date "$(date -u -d yesterday +%F)"
           python scripts/seed_ci_fixtures.py
 
       - name: Install dbt packages

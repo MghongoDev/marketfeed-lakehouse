@@ -191,6 +191,7 @@ security_kind: STRING
 security_title: STRING
 ownership_form: STRING
 run_id: STRING
+pull_id: STRING              -- run_id and ingest_date: one landing of one window
 ingested_at: TIMESTAMP
 ```
 
@@ -224,6 +225,7 @@ close_price: DOUBLE
 adjusted_close: DOUBLE
 volume: BIGINT
 run_id: STRING
+pull_id: STRING              -- run_id and ingest_date: one landing of one window
 ingested_at: TIMESTAMP
 ```
 
@@ -232,7 +234,7 @@ ingested_at: TIMESTAMP
 **Transformations:**
 - Parse the page payload into typed rows
 - Keep the whole series from the latest complete pull per ticker
-- Do not mix pages from two pulls
+- Do not mix pages from two pulls. A pull is a `pull_id`, so the same window landed on two days counts as two pulls
 
 **Tests:**
 - `not_null` on ticker, trade_date and adjusted_close

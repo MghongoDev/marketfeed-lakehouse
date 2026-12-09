@@ -8,7 +8,9 @@
 
 **ingest_date** The UTC calendar day when a pull landed. It is not the date of the event in the data.
 
-**run_id** A stable identifier derived from the requested date window. Rerunning the same window produces the same `run_id` and lands no new files.
+**run_id** A stable identifier derived from the requested date window. Rerunning the same window on the same `ingest_date` writes the same keys and lands no new files.
+
+**pull_id** `run_id` and `ingest_date` together: one request window landed on one day. Silver picks the latest pull by `pull_id`, so a rerun of a window on a later day replaces the earlier snapshot instead of adding its rows twice.
 
 **complete pull** A set of API pages for one ticker and window where the last page reports `hasMore = false`. Silver uses only complete pulls.
 
