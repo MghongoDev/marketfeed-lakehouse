@@ -3,13 +3,15 @@ import importlib.util
 import logging
 import os
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+import requests
 from airflow import DAG
 from airflow.providers.standard.operators.bash import BashOperator
 from airflow.providers.standard.operators.python import PythonOperator
-from airflow.sdk.exceptions import AirflowSkipException
+from airflow.sdk import Param
+from airflow.sdk.exceptions import AirflowFailException, AirflowSkipException
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -31,9 +33,26 @@ def on_failure(context):
     logging.getLogger(__name__).error("Equibles task failed: %s", task)
 
 
+def _run_date(context):
+    """The ingest_date partition for this run, whatever window it requests."""
+    return context["data_interval_end"].in_timezone("UTC").date() - timedelta(days=1)
+
+
 def _window(context):
-    end = context["data_interval_end"].in_timezone("UTC").date() - timedelta(days=1)
-    return end - timedelta(days=44), end
+    """Transaction dates to request: the run's params, or a 45-day lookback."""
+    params = context.get("params") or {}
+    end = _run_date(context)
+    if params.get("end"):
+        end = date.fromisoformat(params["end"])
+    start = end - timedelta(days=44)
+    if params.get("start"):
+        start = date.fromisoformat(params["start"])
+    return start, end
+
+
+def _is_client_error(error):
+    response = getattr(error, "response", None)
+    return response is not None and 400 <= response.status_code < 500
 
 
 def _log_run(context, endpoint, result, status, error_class):
@@ -64,17 +83,24 @@ def _summarise(results):
 
 def run_insiders(**context):
     start, end = _window(context)
+    ingest_date = _run_date(context).isoformat()
     client = None
     try:
         client = EquiblesClient(get_api_key())
         store = build_store()
         results = [
-            pull_insider_pages(client, store, ticker, start, end, end.isoformat())
+            pull_insider_pages(client, store, ticker, start, end, ingest_date)
             for ticker in DEFAULT_TICKERS
         ]
     except BudgetExhausted as error:
         _log_run(context, "insider-transactions", {}, "skipped", "BudgetExhausted")
         raise AirflowSkipException(str(error)) from error
+    except requests.HTTPError as error:
+        _log_run(context, "insider-transactions", {}, "failed", type(error).__name__)
+        if _is_client_error(error):
+            # Equibles charges a 4xx and a retry gets the same answer.
+            raise AirflowFailException(str(error)) from error
+        raise
     except Exception as error:
         _log_run(context, "insider-transactions", {}, "failed", type(error).__name__)
         raise
@@ -105,6 +131,11 @@ def run_prices_and_splits(**context):
     except BudgetExhausted as error:
         _log_run(context, "prices+splits", {}, "skipped", "BudgetExhausted")
         raise AirflowSkipException(str(error)) from error
+    except requests.HTTPError as error:
+        _log_run(context, "prices+splits", {}, "failed", type(error).__name__)
+        if _is_client_error(error):
+            raise AirflowFailException(str(error)) from error
+        raise
     except Exception as error:
         _log_run(context, "prices+splits", {}, "failed", type(error).__name__)
         raise
@@ -145,6 +176,16 @@ with DAG(
     catchup=False,
     max_active_runs=1,
     on_failure_callback=on_failure,
+    params={
+        "start": Param(
+            None, type=["null", "string"], format="date",
+            description="Backfill: first transaction date. Empty means a 45-day lookback.",
+        ),
+        "end": Param(
+            None, type=["null", "string"], format="date",
+            description="Backfill: last transaction date. Empty means the day before the run.",
+        ),
+    },
     tags=["equibles", "bronze", "ingestion"],
 ) as dag:
     insiders = PythonOperator(task_id="pull_insiders", python_callable=run_insiders)
