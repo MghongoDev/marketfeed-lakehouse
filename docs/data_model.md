@@ -180,7 +180,7 @@ filing_date: DATE
 insider_name: STRING
 role: STRING
 transaction_type: STRING
-transaction_code: STRING
+transaction_code: STRING      -- SEC Form 4 code; gold uses P and S only
 is_open_market_trade: BOOLEAN
 is_rule_10b5_1: BOOLEAN
 shares: BIGINT
@@ -191,6 +191,7 @@ security_kind: STRING
 security_title: STRING
 ownership_form: STRING
 run_id: STRING
+pull_id: STRING              -- run_id and ingest_date: one landing of one window
 ingested_at: TIMESTAMP
 ```
 
@@ -204,7 +205,7 @@ ingested_at: TIMESTAMP
 **Tests:**
 - `not_null` on key and date columns
 - Unique combination of (natural_key, dup_seq)
-- Accepted values `P` and `S` for transaction code
+- Transaction code is one of the 20 SEC Form 4 codes. Silver keeps awards (`A`), exercises (`M`), tax withholding (`F`) and the rest; the open-market marts use `P` and `S` only
 - Relationship from ticker to `dim_company`
 
 ### stg_equibles_prices
@@ -224,6 +225,7 @@ close_price: DOUBLE
 adjusted_close: DOUBLE
 volume: BIGINT
 run_id: STRING
+pull_id: STRING              -- run_id and ingest_date: one landing of one window
 ingested_at: TIMESTAMP
 ```
 
@@ -232,7 +234,7 @@ ingested_at: TIMESTAMP
 **Transformations:**
 - Parse the page payload into typed rows
 - Keep the whole series from the latest complete pull per ticker
-- Do not mix pages from two pulls
+- Do not mix pages from two pulls. A pull is a `pull_id`, so the same window landed on two days counts as two pulls
 
 **Tests:**
 - `not_null` on ticker, trade_date and adjusted_close
@@ -409,19 +411,19 @@ cluster_buy: BOOLEAN          -- Three or more buyers in a 30-day window
 
 ### price_vs_insider_activity
 
-**Purpose:** Forward returns after the first filing date seen for a trade
+**Purpose:** Forward returns after each day a ticker's insiders filed open-market trades
 
-**Grain:** One row per silver insider row. A natural key can repeat when one
-pull contains identical rows.
+**Grain:** One row per (ticker, filing_date). Trades with the same first filing date fold into one event, so a busy filing day counts once.
 
 **Schema:**
 ```
-natural_key: STRING
 ticker: STRING
-filing_date: DATE             -- First filing date seen for the trade
+filing_date: DATE             -- First filing date seen for the trades
 entry_date: DATE              -- First trading day after the filing
-transaction_code: STRING
-trade_value: DOUBLE
+trade_count: BIGINT           -- Open-market trades in the event
+buy_value: DOUBLE             -- Value of code P trades
+sell_value: DOUBLE            -- Value of code S trades
+net_value: DOUBLE             -- buy_value - sell_value
 split_unadjusted: BOOLEAN
 return_1d: DOUBLE
 return_5d: DOUBLE
@@ -433,18 +435,19 @@ benchmark_return_20d: DOUBLE
 
 **Transformations:**
 - Enter on the first trading row after the filing date
-- Measure returns over 1, 5 and 20 trading rows
-- Use the equal-weight mean of tracked tickers as the benchmark
-- Null the return when the price row does not exist
+- Measure each return from the entry price to the price 1, 5 or 20 trading rows later
+- Measure the benchmark over the same rows: the mean of every tracked ticker's own return from the entry date
+- Null the return when the later price row does not exist
 - Null the return and benchmark when an unadjusted split falls inside the window
 
 **Tests:**
-- `not_null` on natural_key, filing_date and entry_date
-- Relationship from natural_key to `stg_insider_transactions`
+- `not_null` on ticker, filing_date and entry_date
+- Unique (ticker, filing_date)
 - Entry date is after the filing date
 - A filing date is not before the transaction date
 - An unadjusted split has no return
 - A return is present only when a later price exists
+- Each benchmark equals the cumulative equal-weight return recomputed from silver prices
 
 ### insider_macro_context
 

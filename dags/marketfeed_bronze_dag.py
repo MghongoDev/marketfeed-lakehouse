@@ -21,6 +21,7 @@ sys.path.insert(0, str(project_root))
 
 from ingestion.alpha_vantage import fetch_daily_prices, land_to_bronze as land_prices
 from ingestion.fred import fetch_series, land_to_bronze as land_fred, SERIES_IDS
+from ingestion.object_store import build_store
 
 # Tickers to track (limited for free API tier)
 TICKERS = ["AAPL", "MSFT", "GOOGL", "AMZN", "NVDA", "TSLA"]
@@ -44,13 +45,13 @@ def ingest_prices(**context):
     Handles partial failures: if one ticker fails, continue with others
     and track failures in XCom for downstream alerting.
     """
-    bronze_path = os.getenv("BRONZE_PATH", "/opt/airflow/data/bronze")
+    store = build_store()
     failures = []
 
     for ticker in TICKERS:
         try:
             data = fetch_daily_prices(ticker)
-            land_prices(ticker, data, bronze_path=bronze_path)
+            land_prices(ticker, data, store)
             context["ti"].log.info(f"✓ Ingested {ticker}")
         except Exception as e:
             error_msg = str(e)
@@ -67,11 +68,11 @@ def ingest_prices(**context):
 
 def ingest_macro(**context):
     """Ingest macroeconomic indicators from FRED."""
-    bronze_path = os.getenv("BRONZE_PATH", "/opt/airflow/data/bronze")
+    store = build_store()
 
     for series_id in SERIES_IDS:
         data = fetch_series(series_id)
-        land_fred(series_id, data, bronze_path=bronze_path)
+        land_fred(series_id, data, store)
         context["ti"].log.info(f"✓ Ingested {series_id}")
 
 
@@ -85,8 +86,10 @@ def quality_gate(**context):
     from great_expectations.checks.freshness_check import check_bronze_freshness
 
     try:
-        bronze_path = os.getenv("BRONZE_PATH", "/opt/airflow/data/bronze")
-        check_bronze_freshness(bronze_path=bronze_path)
+        bronze_path = os.getenv("BRONZE_LOCAL_ROOT", str(project_root / "data" / "bronze"))
+        provider = os.getenv("OBJECT_STORE_PROVIDER", "local")
+        store = build_store() if provider == "s3" else None
+        check_bronze_freshness(bronze_path=bronze_path, store=store)
         context["ti"].log.info("✓ Quality gate passed")
     except ValueError as e:
         context["ti"].log.error(f"✗ Quality gate failed: {e}")

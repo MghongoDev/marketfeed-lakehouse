@@ -4,7 +4,7 @@ A production-grade medallion-architecture data lakehouse demonstrating modern da
 
 ## Architecture
 
-![MarketFeed Lakehouse architecture: external APIs flow through Airflow-orchestrated ingestion, bronze Parquet, dbt transformations, and DuckDB for SQL consumers](docs/img/architecture.svg)
+![MarketFeed Lakehouse architecture: Alpha Vantage, FRED and Equibles land through Airflow-run ingestion into a write-once bronze object store on local files, RustFS or R2; dbt builds silver and gold in DuckDB, and a Parquet export feeds the Streamlit dashboard](docs/img/architecture.svg)
 
 Regenerate the diagram with `python scripts/generate_architecture_diagram.py` (requires Graphviz).
 
@@ -30,7 +30,7 @@ Regenerate the diagram with `python scripts/generate_architecture_diagram.py` (r
   - `sector_performance` - Daily aggregated returns by sector (point-in-time-correct joins)
   - `macro_market_correlation` - Market returns with macro indicators (as-of joins)
   - `insider_activity_by_ticker` - Weekly open-market insider buys, sells, net value and cluster-buy flag
-  - `price_vs_insider_activity` - 1, 5 and 20-day returns after the first filing date
+  - `price_vs_insider_activity` - 1, 5 and 20-day returns after each insider filing day, beside an equal-weight benchmark of the tracked tickers
   - `insider_macro_context` - Monthly insider net value with the latest known FRED observation
 
 ### The Medallion Flow, One Record at a Time

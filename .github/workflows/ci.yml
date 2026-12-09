@@ -73,10 +73,14 @@ jobs:
             dbt-core \
             dbt-duckdb \
             pandas==2.2.3 \
-            pyarrow==25.0.1
+            pyarrow==25.0.1 \
+            boto3==1.35.20
 
+      # Two days of the same request windows: silver must keep one pull
+      # per window, not count every trade twice.
       - name: Generate sample bronze data
         run: |
+          python scripts/seed_ci_fixtures.py --ingest-date "$(date -u -d yesterday +%F)"
           python scripts/seed_ci_fixtures.py
 
       - name: Install dbt packages
@@ -123,7 +127,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pandas==2.2.3 pyarrow==25.0.1 duckdb
+          pip install pandas==2.2.3 pyarrow==25.0.1 duckdb boto3==1.35.20
 
       - name: Generate sample bronze data
         run: |
@@ -154,8 +158,15 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install boto3
-        run: python -m pip install --upgrade pip && pip install boto3==1.35.20
+      - name: Install store, fixture and dbt dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install \
+            boto3==1.35.20 \
+            dbt-core \
+            dbt-duckdb \
+            pandas==2.2.3 \
+            pyarrow==25.0.1
 
       - name: Run the smoke test
         run: |
@@ -167,6 +178,26 @@ jobs:
           OBJECT_STORE_ACCESS_KEY: marketfeed
           OBJECT_STORE_SECRET_KEY: marketfeed_local_key
           OBJECT_STORE_REGION: us-east-1
+
+      # The same dbt build as the local-files job, reading bronze from RustFS.
+      - name: Build dbt against the local S3 store
+        run: |
+          mkdir -p data
+          python scripts/seed_ci_fixtures.py --to-store
+          cd dbt
+          dbt deps
+          dbt build
+        env:
+          OBJECT_STORE_PROVIDER: s3
+          OBJECT_STORE_ENDPOINT: http://localhost:9000
+          OBJECT_STORE_BUCKET: marketfeed
+          OBJECT_STORE_ACCESS_KEY: marketfeed
+          OBJECT_STORE_SECRET_KEY: marketfeed_local_key
+          OBJECT_STORE_REGION: us-east-1
+          BRONZE_ROOT: s3://marketfeed/bronze
+          DBT_TARGET: s3
+          DBT_ENV_SECRET_STORE_KEY: marketfeed
+          DBT_ENV_SECRET_STORE_SECRET: marketfeed_local_key
 
   r2-smoke:
     name: Smoke test R2 (manual only)
@@ -224,7 +255,8 @@ jobs:
             dbt-core \
             dbt-duckdb \
             pandas==2.2.3 \
-            pyarrow==25.0.1
+            pyarrow==25.0.1 \
+            boto3==1.35.20
 
       - name: Generate sample bronze data
         run: |

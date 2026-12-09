@@ -65,9 +65,9 @@ real data, or point `BRONZE_ROOT` at a different directory.
 
 ## Use RustFS as the bronze store
 
-The default stack writes local files because the Alpha Vantage and FRED
-ingestion modules land to a filesystem path. To send Equibles pages and dbt
-reads through RustFS, set these in `.env` and restart:
+The default stack writes bronze to local files. All three sources land
+through the same object store, so one switch moves Alpha Vantage, FRED and
+Equibles pages, and dbt reads, to RustFS. Set these in `.env` and restart:
 
 ```dotenv
 OBJECT_STORE_PROVIDER=s3
@@ -87,8 +87,23 @@ The `object-store-init` service creates the bucket on start. Run
 credentials work:
 
 ```bash
-docker compose run --rm airflow-cli python scripts/check_object_store.py
+docker compose run --rm airflow-cli -c "python scripts/check_object_store.py"
 ```
+
+To try the marts without calling the APIs, write the synthetic fixtures to
+RustFS, then build:
+
+```bash
+docker compose run --rm airflow-cli -c "python scripts/seed_ci_fixtures.py --to-store"
+```
+
+Objects land under the `bronze/` prefix, which matches
+`BRONZE_ROOT=s3://marketfeed/bronze`.
+
+The `airflow-cli` service starts `bash`, so pass each command as one
+string after `-c`. For Airflow commands, call `python -m airflow`; the
+`airflow` launcher cannot find its packages when the container runs as
+`AIRFLOW_UID`.
 
 ## Stop
 

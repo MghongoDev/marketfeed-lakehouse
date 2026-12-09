@@ -40,8 +40,13 @@ test:
 seed:
 	$(abspath $(PYTHON)) scripts/seed_ci_fixtures.py
 
-dbt:
+dbt: dbt/dbt_packages
 	cd dbt && $(abspath $(DBT)) build --profiles-dir .
+
+# dbt_packages is git-ignored, so a fresh clone needs dbt deps first.
+dbt/dbt_packages: dbt/packages.yml dbt/package-lock.yml
+	cd dbt && $(abspath $(DBT)) deps
+	@touch $@
 
 export:
 	$(abspath $(PYTHON)) scripts/export_gold_marts.py

@@ -6,7 +6,7 @@ import os
 import requests
 import pandas as pd
 from datetime import datetime, timezone
-from pathlib import Path
+from ingestion.object_store import build_store, put_frame
 from typing import Dict, Any 
 
 
@@ -56,40 +56,32 @@ def fetch_daily_prices(ticker: str, outputsize: str = "compact") -> Dict[Any, An
     return data
 
 
-def land_to_bronze(ticker: str, raw_response: Dict[Any, Any], bronze_path: str = "./data/bronze") -> Path:
+def land_to_bronze(ticker: str, raw_response: Dict[Any, Any], store) -> str:
     """
-    Land raw API response as-is, partitioned by ingestion date. Never transform here.
+    Land the raw Alpha Vantage response once, partitioned by ingestion date.
 
-    This is the "source of truth" — if we discover a bug downstream later, we can
-    reprocess from bronze without re-calling the rate-limited API.
-
-    Args:
-        ticker: Stock ticker symbol
-        raw_response: Raw API response dict
-        bronze_path: Base path for bronze layer storage
+    Writes through the ObjectStore, so the same call lands on local files,
+    RustFS or R2. Never transform here: bronze is the copy to reprocess from.
+    See docs/adr/0002-write-once-bronze.md.
 
     Returns:
-        Path to the written file
+        The object key, relative to the bronze root
     """
     ingest_ts = datetime.now(timezone.utc)
     partition = ingest_ts.strftime("%Y-%m-%d")
-    out_dir = Path(bronze_path) / "daily_prices_raw" / f"ingest_date={partition}"
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    # Create DataFrame with metadata
-    df = pd.DataFrame([{
+    frame = pd.DataFrame([{
         "ticker": ticker,
         "raw_payload": raw_response,
         "ingested_at": ingest_ts.isoformat(),
         "source": "alpha_vantage",
         "api_function": "TIME_SERIES_DAILY",
     }])
-
-    # Write as Parquet for efficient columnar storage
-    output_file = out_dir / f"{ticker}_{ingest_ts.strftime('%H%M%S')}.parquet"
-    df.to_parquet(output_file, index=False)
-
-    return output_file
+    key = (
+        f"daily_prices_raw/ingest_date={partition}/"
+        f"{ticker}_{ingest_ts.strftime('%H%M%S')}.parquet"
+    )
+    put_frame(store, key, frame)
+    return key
 
 
 if __name__ == "__main__":
@@ -97,6 +89,7 @@ if __name__ == "__main__":
     from dotenv import load_dotenv
     import time
     load_dotenv()
+    store = build_store()
 
     TICKERS = ["AAPL", "MSFT", "GOOGL"]  # Reduced for free tier rate limits
 
@@ -104,7 +97,7 @@ if __name__ == "__main__":
         try:
             print(f"Fetching {ticker}...")
             data = fetch_daily_prices(ticker)
-            output_path = land_to_bronze(ticker, data)
+            output_path = land_to_bronze(ticker, data, store)
             print(f"✓ Landed {ticker} to {output_path}")
         except Exception as e:
             print(f"✗ Failed to ingest {ticker}: {e}")

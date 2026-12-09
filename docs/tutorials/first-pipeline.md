@@ -40,9 +40,10 @@ does not call an API. The files land under `data/bronze` in
 make dbt
 ```
 
-`make dbt` runs `dbt build` with the local DuckDB profile. It seeds the company
-metadata, creates the SCD2 snapshot, builds every silver and gold model, and
-runs the tests. A healthy run prints `Done. PASS=*** ERROR=0` and `TOTAL=64`.
+`make dbt` installs the dbt packages on the first run, then runs `dbt build`
+with the local DuckDB profile. It seeds the company metadata, creates the SCD2
+snapshot, builds every silver and gold model, and runs the tests. A healthy run
+prints `Done. PASS=65 WARN=0 ERROR=0 SKIP=0 NO-OP=1` and `TOTAL=66`.
 
 ## 4. Export the marts for the dashboard
 

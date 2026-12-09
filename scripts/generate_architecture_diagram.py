@@ -19,6 +19,14 @@ def node(label: str, color: str) -> Blank:
         fontcolor="#17212b",
         fontsize="12",
         margin="0.22,0.14",
+        # Blank carries a 256 px placeholder image and icon-sized defaults,
+        # which make a tall box with the label at the bottom. Drop the image
+        # and size the box to its text.
+        image="",
+        width="1.6",
+        height="0.6",
+        fixedsize="false",
+        labelloc="c",
     )
 
 
@@ -52,55 +60,58 @@ def main() -> None:
     ):
         with Cluster(
             "External Sources",
-            graph_attr={"bgcolor": "#f8fafc", "color": "#cbd5e1", "style": "rounded"},
+            graph_attr={"bgcolor": "#f8fafc", "color": "#cbd5e1", "style": "rounded", "fontsize": "18"},
         ):
             alpha_vantage = node("Alpha Vantage\nEquity prices", "#dbeafe")
             fred = node("FRED\nMacro indicators", "#dbeafe")
+            equibles = node("Equibles\nInsider trades,\nprices, splits", "#dbeafe")
 
         with Cluster(
-            "Bronze Ingestion DAG",
-            graph_attr={"bgcolor": "#fff7ed", "color": "#fdba74", "style": "rounded"},
+            "Ingestion DAGs",
+            graph_attr={"bgcolor": "#fff7ed", "color": "#fdba74", "style": "rounded", "fontsize": "18"},
         ):
             ingestion = node("Python ingestion\nrequests + pandas", "#ffedd5")
-            bronze = node("Bronze\nRaw Parquet\nby ingest date", "#fed7aa")
-            quality = node("Freshness gate\nGreat Expectations", "#fef3c7")
-            ingestion >> bronze
+            client = node("Equibles client\nRequest budget,\npaging, run log", "#ffedd5")
+            bronze = node(
+                "Bronze object store\nWrite-once Parquet\nlocal | RustFS | R2",
+                "#fed7aa",
+            )
+            quality = node("Freshness gate\nper table", "#fef3c7")
+            ingestion >> Edge(label="put_if_absent") >> bronze
+            client >> Edge(label="put_if_absent") >> bronze
             bronze >> Edge(label="validate freshness") >> quality
 
         with Cluster(
-            "Transformation DAG",
-            graph_attr={"bgcolor": "#f0fdf4", "color": "#86efac", "style": "rounded"},
+            "Transformation",
+            graph_attr={"bgcolor": "#f0fdf4", "color": "#86efac", "style": "rounded", "fontsize": "18"},
         ):
             dbt = node("dbt Core\nSnapshots + models\nSilver → Gold", "#dcfce7")
             warehouse = node("DuckDB\nSilver + Gold tables", "#bbf7d0")
             dbt >> warehouse
 
-        consumer = node("SQL consumers\nAnalysts / BI", "#ede9fe")
+        with Cluster(
+            "Serving",
+            graph_attr={"bgcolor": "#faf5ff", "color": "#c4b5fd", "style": "rounded", "fontsize": "18"},
+        ):
+            export = node("Parquet export\nGold marts", "#ede9fe")
+            dashboard = node("Streamlit dashboard\ndbt exposure", "#ede9fe")
+            export >> dashboard
 
         alpha_vantage >> ingestion
         fred >> ingestion
-        bronze >> Edge(label="Parquet sources") >> dbt
-        warehouse >> consumer
+        equibles >> client
+        bronze >> Edge(label="read_parquet via BRONZE_ROOT") >> dbt
+        warehouse >> export
 
-        airflow = node("Apache Airflow\nScheduled DAGs", "#e0e7ff")
-        airflow >> Edge(
-            label="schedules",
-            style="dashed",
-            color="#6366f1",
-            fontcolor="#4f46e5",
-            constraint="false",
-        ) >> ingestion
-        airflow >> Edge(
-            style="dashed",
-            color="#6366f1",
-            constraint="false",
-        ) >> quality
-        airflow >> Edge(
-            style="dashed",
-            color="#6366f1",
-            constraint="false",
-        ) >> dbt
-
+        airflow = node("Apache Airflow\nBronze, Equibles\nand dbt DAGs", "#e0e7ff")
+        for target, label in ((ingestion, "schedules"), (client, ""), (quality, ""), (dbt, "")):
+            airflow >> Edge(
+                label=label,
+                style="dashed",
+                color="#6366f1",
+                fontcolor="#4f46e5",
+                constraint="false",
+            ) >> target
 
 if __name__ == "__main__":
     main()

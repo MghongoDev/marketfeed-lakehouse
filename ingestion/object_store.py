@@ -1,4 +1,5 @@
 """Write-once bronze storage behind one interface. See docs/adr/0002-write-once-bronze.md."""
+import io
 import os
 from pathlib import Path
 
@@ -56,8 +57,12 @@ class S3Store:
         region="auto",
         conditional_put=True,
         client=None,
+        prefix="",
     ):
         self.bucket = bucket
+        # Keys are relative to the bronze root; the prefix maps them to it,
+        # so s3://<bucket>/<prefix> is the BRONZE_ROOT that dbt reads.
+        self.prefix = prefix.strip("/")
         self.conditional_put = conditional_put
         self.client = client or boto3.client(
             "s3",
@@ -68,9 +73,16 @@ class S3Store:
         )
 
     def put_if_absent(self, key: str, data: bytes) -> bool:
+        key = self._full(key)
         if self.conditional_put:
             return self._conditional_put(key, data)
         return self._checked_put(key, data)
+
+    def _full(self, key):
+        return f"{self.prefix}/{key}" if self.prefix else key
+
+    def _relative(self, key):
+        return key[len(self.prefix) + 1:] if self.prefix else key
 
     def _conditional_put(self, key, data):
         try:
@@ -97,14 +109,23 @@ class S3Store:
         keys = []
         token = None
         while True:
-            options = {"Bucket": self.bucket, "Prefix": prefix}
+            options = {"Bucket": self.bucket, "Prefix": self._full(prefix)}
             if token:
                 options["ContinuationToken"] = token
             response = self.client.list_objects_v2(**options)
-            keys.extend(item["Key"] for item in response.get("Contents", []))
+            keys.extend(
+                self._relative(item["Key"]) for item in response.get("Contents", [])
+            )
             if not response.get("IsTruncated"):
                 return keys
             token = response["NextContinuationToken"]
+
+
+def put_frame(store, key: str, frame) -> bool:
+    """Write a DataFrame as one Parquet object, once."""
+    buffer = io.BytesIO()
+    frame.to_parquet(buffer, index=False)
+    return store.put_if_absent(key, buffer.getvalue())
 
 
 def _error_code(error):
@@ -124,5 +145,6 @@ def build_store():
             region=os.getenv("OBJECT_STORE_REGION", "auto"),
             conditional_put=os.getenv("OBJECT_STORE_CONDITIONAL_PUT", "true").lower()
             != "false",
+            prefix=os.getenv("OBJECT_STORE_PREFIX", "bronze"),
         )
     raise ValueError(f"OBJECT_STORE_PROVIDER must be local or s3, got {provider!r}")

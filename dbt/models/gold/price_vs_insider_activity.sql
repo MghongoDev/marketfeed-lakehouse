@@ -5,25 +5,27 @@
 }}
 
 /*
-  Gold: price returns after the first filing date seen for an open-market trade.
+  Gold: price returns after each day a ticker's insiders filed open-market
+  trades. One row per ticker and first filing date seen.
 
   Entry is the first trading day after the filing day, since the API gives a
   date without a time. A forward return stays null when its price is not yet
-  in the series. Returns are suppressed for tickers with an unadjusted split
-  inside the window.
+  in the series. The benchmark is the equal-weight mean of every tracked
+  ticker's own return over the same trading days. Returns are suppressed for
+  tickers with an unadjusted split inside the window.
 */
 
 with events as (
 
     select
-        natural_key,
         ticker,
         first_seen_filing_date as filing_date,
-        transaction_date,
-        transaction_code,
-        trade_value
+        count(*) as trade_count,
+        sum(case when transaction_code = 'P' then trade_value else 0 end) as buy_value,
+        sum(case when transaction_code = 'S' then trade_value else 0 end) as sell_value
     from {{ ref('stg_insider_transactions') }}
     where is_open_market_trade
+    group by ticker, first_seen_filing_date
 
 ),
 
@@ -33,8 +35,23 @@ px as (
         ticker,
         trade_date,
         adjusted_close,
-        row_number() over (partition by ticker order by trade_date) as n
+        lead(adjusted_close, 1) over w / adjusted_close - 1 as forward_1d,
+        lead(adjusted_close, 5) over w / adjusted_close - 1 as forward_5d,
+        lead(adjusted_close, 20) over w / adjusted_close - 1 as forward_20d
     from {{ ref('stg_equibles_prices') }}
+    window w as (partition by ticker order by trade_date)
+
+),
+
+benchmark as (
+
+    select
+        trade_date,
+        avg(forward_1d) as bench_1d,
+        avg(forward_5d) as bench_5d,
+        avg(forward_20d) as bench_20d
+    from px
+    group by trade_date
 
 ),
 
@@ -43,126 +60,51 @@ entry as (
     select
         e.*,
         (
-            select min(n) -- noqa: RF02,RF03
+            select min(px.trade_date)
             from px
-            where
-                ticker = e.ticker -- noqa: RF02,RF03
-                and trade_date > e.filing_date -- noqa: RF02,RF03
-        ) as entry_n
+            where px.ticker = e.ticker and px.trade_date > e.filing_date
+        ) as entry_date
     from events as e
-
-),
-
-priced as (
-
-    select
-        e.*,
-        current.trade_date as entry_date,
-        current.adjusted_close as entry_price,
-        p1.adjusted_close as price_1,
-        p5.adjusted_close as price_5,
-        p20.adjusted_close as price_20
-    from entry as e
-    left join px as current
-        on e.ticker = current.ticker and e.entry_n = current.n
-    left join px as p1
-        on e.ticker = p1.ticker and p1.n = e.entry_n + 1
-    left join px as p5
-        on e.ticker = p5.ticker and p5.n = e.entry_n + 5
-    left join px as p20
-        on e.ticker = p20.ticker and p20.n = e.entry_n + 20
-
-),
-
-daily as (
-
-    select
-        ticker,
-        trade_date,
-        adjusted_close / lag(adjusted_close) over (
-            partition by ticker order by trade_date
-        ) - 1 as daily_return
-    from px
-
-),
-
-bench_ranked as (
-
-    select
-        trade_date,
-        avg(daily_return) as bench_return,
-        row_number() over (order by trade_date) as n
-    from daily
-    group by trade_date
-
-),
-
-bench_forward as (
-
-    select
-        b.n,
-        b.trade_date,
-        b1.bench_return as bench_1,
-        b5.bench_return as bench_5,
-        b20.bench_return as bench_20
-    from bench_ranked as b
-    left join bench_ranked as b1 on b1.n = b.n + 1
-    left join bench_ranked as b5 on b5.n = b.n + 5
-    left join bench_ranked as b20 on b20.n = b.n + 20
 
 ),
 
 unadjusted as (
 
-    select distinct e.natural_key
+    select distinct
+        e.ticker,
+        e.filing_date
     from entry as e
-    where exists (
-        select 1
-        from {{ ref('stg_equibles_splits') }} as s
-        where
-            s.ticker = e.ticker
+    inner join {{ ref('stg_equibles_splits') }} as s
+        on
+            e.ticker = s.ticker
             and not coalesce(s.price_history_adjusted, false)
             and s.effective_date > e.filing_date
             and s.effective_date <= (
-                select max(trade_date) from px where ticker = e.ticker -- noqa: RF02,RF03
+                select max(px.trade_date) from px where px.ticker = e.ticker
             )
-    )
 
 )
 
 select
-    p.natural_key,
-    p.ticker,
-    p.filing_date,
-    p.entry_date,
-    p.transaction_code,
-    p.trade_value,
-    coalesce(u.natural_key is not null, false) as split_unadjusted,
-    case
-        when u.natural_key is not null then null
-        else p.price_1 / p.entry_price - 1
-    end as return_1d,
-    case
-        when u.natural_key is not null then null
-        else p.price_5 / p.entry_price - 1
-    end as return_5d,
-    case
-        when u.natural_key is not null then null
-        else p.price_20 / p.entry_price - 1
-    end as return_20d,
-    case
-        when u.natural_key is not null then null
-        else b.bench_1
-    end as benchmark_return_1d,
-    case
-        when u.natural_key is not null then null
-        else b.bench_5
-    end as benchmark_return_5d,
-    case
-        when u.natural_key is not null then null
-        else b.bench_20
-    end as benchmark_return_20d
-from priced as p
-left join unadjusted as u on p.natural_key = u.natural_key
-left join bench_forward as b on p.entry_date = b.trade_date
-order by p.ticker, p.filing_date
+    e.ticker,
+    e.filing_date,
+    e.entry_date,
+    e.trade_count,
+    e.buy_value,
+    e.sell_value,
+    e.buy_value - e.sell_value as net_value,
+    u.ticker is not null as split_unadjusted,
+    case when u.ticker is null then p.forward_1d end as return_1d,
+    case when u.ticker is null then p.forward_5d end as return_5d,
+    case when u.ticker is null then p.forward_20d end as return_20d,
+    case when u.ticker is null then b.bench_1d end as benchmark_return_1d,
+    case when u.ticker is null then b.bench_5d end as benchmark_return_5d,
+    case when u.ticker is null then b.bench_20d end as benchmark_return_20d
+from entry as e
+left join px as p
+    on e.ticker = p.ticker and e.entry_date = p.trade_date
+left join benchmark as b
+    on e.entry_date = b.trade_date
+left join unadjusted as u
+    on e.ticker = u.ticker and e.filing_date = u.filing_date
+order by e.ticker, e.filing_date

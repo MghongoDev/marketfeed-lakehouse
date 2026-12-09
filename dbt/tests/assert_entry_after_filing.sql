@@ -1,5 +1,5 @@
 select
-    natural_key,
+    ticker,
     filing_date,
     entry_date
 from {{ ref('price_vs_insider_activity') }}

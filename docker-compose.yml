@@ -21,7 +21,9 @@ x-airflow-common:
     AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: 'true'
     AIRFLOW_CONFIG: /opt/airflow/config/airflow.cfg
     PYTHONPATH: /opt/airflow
-    BRONZE_PATH: ${BRONZE_PATH:-/opt/airflow/data/bronze}
+    # Fixed by the ./data volume below; a relative path from .env would
+    # depend on the worker's working directory.
+    BRONZE_LOCAL_ROOT: /opt/airflow/data/bronze
     BRONZE_ROOT: ${BRONZE_ROOT:-/opt/airflow/data/bronze}
     OBJECT_STORE_PROVIDER: ${OBJECT_STORE_PROVIDER:-local}
     OBJECT_STORE_ENDPOINT: ${OBJECT_STORE_ENDPOINT:-http://rustfs:9000}

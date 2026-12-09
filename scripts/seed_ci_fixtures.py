@@ -13,15 +13,21 @@ would make the freshness gate fail in CI.
 import argparse
 import hashlib
 import json
+import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from ingestion.object_store import LocalStore, build_store, put_frame  # noqa: E402
+
 
 def create_sample_price_data(
     ingest_date: date | None = None,
     output_root: Path | str = Path("data/bronze"),
+    store=None,
 ):
     """Create sample stock price bronze data."""
     ingest_date = ingest_date or date.today()
@@ -30,8 +36,7 @@ def create_sample_price_data(
     base_date = datetime(2026, 8, 20).date()
     tickers = ["AAPL", "MSFT", "GOOGL"]
 
-    output_dir = Path(output_root) / "daily_prices_raw" / f"ingest_date={ingest_date_str}"
-    output_dir.mkdir(parents=True, exist_ok=True)
+    store = store or LocalStore(output_root)
 
     ingested_at = datetime.combine(ingest_date, datetime.min.time()).isoformat()
 
@@ -65,14 +70,15 @@ def create_sample_price_data(
             "api_function": "TIME_SERIES_DAILY"
         }])
 
-        output_file = output_dir / f"{ticker}_test.parquet"
-        df.to_parquet(output_file, index=False)
-        print(f"Created {output_file}")
+        key = f"daily_prices_raw/ingest_date={ingest_date_str}/{ticker}_test.parquet"
+        put_frame(store, key, df)
+        print(f"Created {key}")
 
 
 def create_sample_fred_data(
     ingest_date: date | None = None,
     output_root: Path | str = Path("data/bronze"),
+    store=None,
 ):
     """Create sample FRED macro data."""
     ingest_date = ingest_date or date.today()
@@ -85,8 +91,7 @@ def create_sample_fred_data(
         "GDP": [("2026-01-01", 27000.0), ("2026-04-01", 27500.0)]
     }
 
-    output_dir = Path(output_root) / "fred_series_raw" / f"ingest_date={ingest_date_str}"
-    output_dir.mkdir(parents=True, exist_ok=True)
+    store = store or LocalStore(output_root)
 
     ingested_at = datetime.combine(ingest_date, datetime.min.time()).isoformat()
 
@@ -105,9 +110,9 @@ def create_sample_fred_data(
             "source": "fred"
         }])
 
-        output_file = output_dir / f"{series_id}_test.parquet"
-        df.to_parquet(output_file, index=False)
-        print(f"Created {output_file}")
+        key = f"fred_series_raw/ingest_date={ingest_date_str}/{series_id}_test.parquet"
+        put_frame(store, key, df)
+        print(f"Created {key}")
 
 
 def _fixture_run_id(ticker, start, end):
@@ -157,9 +162,11 @@ def _insider_row(ticker, name, code, trade_date, filing_date, price, shares):
 def create_sample_equibles_data(
     ingest_date: date | None = None,
     output_root: Path | str = Path("data/bronze"),
+    store=None,
 ):
     """Create synthetic Equibles bronze pages for the insider marts."""
     ingest_date = ingest_date or date.today()
+    store = store or LocalStore(output_root)
     partition = f"ingest_date={ingest_date.isoformat()}"
     tickers = ["AAPL", "MSFT", "GOOGL"]
     prices = {"AAPL": 100.0, "MSFT": 110.0, "GOOGL": 120.0}
@@ -177,13 +184,30 @@ def create_sample_equibles_data(
             "2026-10-20", "2026-10-22", base + 5, 50,
         )
         corrected = dict(buy, filingDate="2026-10-09")
+        # MSFT has a second buyer who files on the same day as the first, so
+        # the return mart must fold two trades into one filing event.
+        same_day = []
+        if ticker == "GOOGL":
+            # A stock award: Form 4 code A, not an open-market trade. Silver
+            # must accept it and the open-market marts must ignore it.
+            grant = _insider_row(
+                ticker, "Fixture Director GOOGL", "A",
+                "2026-10-05", "2026-10-07", 0.0, 500,
+            )
+            grant.update(transactionType="Award", isOpenMarketTrade=False)
+            same_day = [grant]
+        if ticker == "MSFT":
+            same_day = [_insider_row(
+                ticker, "Fixture Second Buyer MSFT", "P",
+                "2026-10-05", "2026-10-07", base, 40,
+            )]
 
         run_a = _fixture_run_id(ticker, "2026-10-01", "2026-10-31")
         run_b = _fixture_run_id(ticker, "2026-10-01", "2026-11-15")
         pages = [
             ("equibles_insider_raw", _bronze_page(
                 ticker, "insider-transactions", "2026-10-01", "2026-10-31",
-                0, True, {"data": [buy], "meta": {"hasMore": True}},
+                0, True, {"data": [buy, *same_day], "meta": {"hasMore": True}},
                 run_a, partition.split("=")[1], first_at, 9800,
             ), f"{ticker}_{run_a}_000000.parquet"),
             ("equibles_insider_raw", _bronze_page(
@@ -193,7 +217,7 @@ def create_sample_equibles_data(
             ), f"{ticker}_{run_a}_000001.parquet"),
             ("equibles_insider_raw", _bronze_page(
                 ticker, "insider-transactions", "2026-10-01", "2026-11-15",
-                0, False, {"data": [corrected, sell], "meta": {"hasMore": False}},
+                0, False, {"data": [corrected, *same_day, sell], "meta": {"hasMore": False}},
                 run_b, partition.split("=")[1], later_at, 9798,
             ), f"{ticker}_{run_b}_000000.parquet"),
         ]
@@ -234,9 +258,7 @@ def create_sample_equibles_data(
         ), f"{ticker}_{split_run}_000000.parquet"))
 
         for table, record, filename in pages:
-            output_dir = Path(output_root) / table / partition
-            output_dir.mkdir(parents=True, exist_ok=True)
-            pd.DataFrame([record]).to_parquet(output_dir / filename, index=False)
+            put_frame(store, f"{table}/{partition}/{filename}", pd.DataFrame([record]))
 
 
 if __name__ == "__main__":
@@ -252,10 +274,16 @@ if __name__ == "__main__":
         default="data/bronze",
         help="Bronze root directory (default: data/bronze)",
     )
+    parser.add_argument(
+        "--to-store",
+        action="store_true",
+        help="Write through the store that OBJECT_STORE_PROVIDER selects",
+    )
     args = parser.parse_args()
+    store = build_store() if args.to_store else LocalStore(args.output_root)
 
     print("Generating sample bronze data for CI...")
-    create_sample_price_data(ingest_date=args.ingest_date, output_root=args.output_root)
-    create_sample_fred_data(ingest_date=args.ingest_date, output_root=args.output_root)
-    create_sample_equibles_data(ingest_date=args.ingest_date, output_root=args.output_root)
+    create_sample_price_data(ingest_date=args.ingest_date, store=store)
+    create_sample_fred_data(ingest_date=args.ingest_date, store=store)
+    create_sample_equibles_data(ingest_date=args.ingest_date, store=store)
     print("✓ CI fixtures generated successfully")
