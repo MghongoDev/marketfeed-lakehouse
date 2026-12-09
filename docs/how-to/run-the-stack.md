@@ -40,6 +40,10 @@ Wait for the health checks, then open:
 | Dashboard | http://localhost:8501 | none |
 | RustFS console | http://localhost:9001 | the `OBJECT_STORE_*` values in `.env` |
 
+On first start, Airflow writes `config/airflow.cfg` with its own generated
+keys. Git ignores that file. Compose sets the keys Airflow uses from `.env`,
+so you can delete the file and Airflow writes a new one.
+
 `make health` checks the Airflow and dashboard endpoints. `make ps` shows the
 service state. `make logs` follows all logs.
 

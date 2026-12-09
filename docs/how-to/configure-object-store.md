@@ -14,7 +14,23 @@ Run `python scripts/init_bucket.py`, then `python scripts/check_object_store.py`
 
 ## Use R2
 
-Create the bucket with Terraform first. Create an Object Read and Write token in the Cloudflare dashboard, scoped to that bucket. Set `OBJECT_STORE_ENDPOINT` to the account S3 endpoint, `OBJECT_STORE_REGION=auto`, `OBJECT_STORE_BUCKET` to the bucket name, `BRONZE_ROOT=r2://<bucket>/bronze` and `DBT_TARGET=r2`. Put the token in both `DBT_ENV_SECRET_*` variables and set `CLOUDFLARE_ACCOUNT_ID`.
+Create the bucket with Terraform first. Create an Object Read and Write token in the Cloudflare dashboard, scoped to that bucket.
+
+Keep the R2 settings in `.env.r2`, not `.env`. Git ignores both files. The ingestion scripts and Compose read `.env` on every run, and bronze is write-once, so an R2 value left there sends every local run to the bucket with no way to overwrite a bad write. In `.env.r2`, set `OBJECT_STORE_PROVIDER=s3`, `OBJECT_STORE_ENDPOINT` to the account S3 endpoint, `OBJECT_STORE_REGION=auto`, `OBJECT_STORE_BUCKET` to the bucket name, `BRONZE_ROOT=r2://<bucket>/bronze` and `DBT_TARGET=r2`. Put the token in both `DBT_ENV_SECRET_*` variables and set `CLOUDFLARE_ACCOUNT_ID`. Run `chmod 600 .env.r2`.
+
+Load the file only for the run that should reach R2. For a script, export it first. `load_dotenv()` never replaces a variable that is already set, so the R2 values win over `.env`:
+
+```bash
+(set -a; . ./.env.r2; set +a; .venv/bin/python scripts/check_object_store.py)
+```
+
+The parentheses run the command in a subshell, so the R2 values end with it. For Compose, pass both files. The later file wins:
+
+```bash
+docker compose --env-file .env --env-file .env.r2 up -d
+```
+
+Check the target before you start anything: `docker compose --env-file .env --env-file .env.r2 config | grep OBJECT_STORE_PROVIDER` prints `s3`. Without `.env.r2` it prints `local`.
 
 Start the manual `r2-smoke` workflow from the Actions tab on `main`. It uses repository secrets and never runs on pull requests from forks. Check the Cloudflare dashboard for storage and request counts after the first week.
 

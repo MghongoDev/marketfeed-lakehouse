@@ -61,9 +61,11 @@ make test
 ```
 
 The suite covers the ingestion clients, the object store, the run log, the
-freshness gate, and DAG import. It prints `40 passed` when Airflow is
-installed. Without Airflow, the DAG import test skips and the rest still
-passes.
+freshness gate, DAG import, and the git rules that keep secret files out of
+the repository. It prints `44 passed` when Airflow is installed. Without
+Airflow, the DAG import test skips and the rest still pass. The DAG import
+test gives Airflow an empty home folder, so a config in `~/airflow` cannot
+change the result.
 
 ## 6. Open the dashboard
 

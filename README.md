@@ -240,6 +240,7 @@ marketfeed_lakehouse/
 ├── LICENSE                   # MIT license
 ├── QUICKSTART.md             # Detailed end-to-end runbook
 ├── README.md                 # Project overview and usage
+├── config/                   # Airflow writes airflow.cfg here on first start; git ignores it
 ├── dashboard/                # Streamlit app, image and its separate requirements
 ├── docker/airflow/           # Airflow image and runtime requirements
 ├── docker-compose.yml        # Full local stack: Airflow, Postgres, Redis, RustFS, dashboard
@@ -289,7 +290,7 @@ marketfeed_lakehouse/
 │   ├── seed_ci_fixtures.py   # Generates synthetic bronze Parquet fixtures
 │   ├── init_bucket.py        # Creates a bucket on an S3 target
 │   └── check_object_store.py # Smoke test for the S3 calls we use
-└── tests/                    # Ingestion and DAG import tests
+└── tests/                    # Ingestion, DAG import and ignored-secrets tests
   ├── conftest.py
   ├── test_alpha_vantage.py
   ├── test_dag_imports.py

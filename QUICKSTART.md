@@ -125,7 +125,7 @@ cd ..  # Back to project root
 PYTHONPATH=. pytest tests/ -v
 ```
 
-Expected output: `9 passed`
+Expected output: `44 passed`
 
 ## Querying the Data
 

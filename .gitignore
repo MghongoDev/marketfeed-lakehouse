@@ -1,4 +1,6 @@
 .env
+.env.*
+!.env.example
 venv/
 *.duckdb
 *.duckdb.wal
@@ -21,4 +23,6 @@ dbt/dbt_packages/
 
 # Local credentials and machine-specific dbt state
 api_keys.txt
+# Airflow writes this on first start, with generated secrets
+config/airflow.cfg
 dbt/.user.yml
