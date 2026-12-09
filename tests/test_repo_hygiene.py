@@ -9,6 +9,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 SECRET_FILES = [
     ".env",
+    ".env.r2",
     "api_keys.txt",
     "config/airflow.cfg",
 ]
