@@ -4,7 +4,7 @@ A production-grade medallion-architecture data lakehouse demonstrating modern da
 
 ## Architecture
 
-![MarketFeed Lakehouse architecture: external APIs flow through Airflow-orchestrated ingestion, bronze Parquet, dbt transformations, and DuckDB for SQL consumers](docs/img/architecture.svg)
+![MarketFeed Lakehouse architecture: Alpha Vantage, FRED and Equibles land through Airflow-run ingestion into a write-once bronze object store on local files, RustFS or R2; dbt builds silver and gold in DuckDB, and a Parquet export feeds the Streamlit dashboard](docs/img/architecture.svg)
 
 Regenerate the diagram with `python scripts/generate_architecture_diagram.py` (requires Graphviz).
 
