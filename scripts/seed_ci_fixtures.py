@@ -187,6 +187,15 @@ def create_sample_equibles_data(
         # MSFT has a second buyer who files on the same day as the first, so
         # the return mart must fold two trades into one filing event.
         same_day = []
+        if ticker == "GOOGL":
+            # A stock award: Form 4 code A, not an open-market trade. Silver
+            # must accept it and the open-market marts must ignore it.
+            grant = _insider_row(
+                ticker, "Fixture Director GOOGL", "A",
+                "2026-10-05", "2026-10-07", 0.0, 500,
+            )
+            grant.update(transactionType="Award", isOpenMarketTrade=False)
+            same_day = [grant]
         if ticker == "MSFT":
             same_day = [_insider_row(
                 ticker, "Fixture Second Buyer MSFT", "P",

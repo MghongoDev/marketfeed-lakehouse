@@ -180,7 +180,7 @@ filing_date: DATE
 insider_name: STRING
 role: STRING
 transaction_type: STRING
-transaction_code: STRING
+transaction_code: STRING      -- SEC Form 4 code; gold uses P and S only
 is_open_market_trade: BOOLEAN
 is_rule_10b5_1: BOOLEAN
 shares: BIGINT
@@ -205,7 +205,7 @@ ingested_at: TIMESTAMP
 **Tests:**
 - `not_null` on key and date columns
 - Unique combination of (natural_key, dup_seq)
-- Accepted values `P` and `S` for transaction code
+- Transaction code is one of the 20 SEC Form 4 codes. Silver keeps awards (`A`), exercises (`M`), tax withholding (`F`) and the rest; the open-market marts use `P` and `S` only
 - Relationship from ticker to `dim_company`
 
 ### stg_equibles_prices
