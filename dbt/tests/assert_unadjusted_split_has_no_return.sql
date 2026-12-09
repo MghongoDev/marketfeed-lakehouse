@@ -1,5 +1,6 @@
 select
-    natural_key,
+    ticker,
+    filing_date,
     return_1d,
     return_5d,
     return_20d

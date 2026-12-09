@@ -411,19 +411,19 @@ cluster_buy: BOOLEAN          -- Three or more buyers in a 30-day window
 
 ### price_vs_insider_activity
 
-**Purpose:** Forward returns after the first filing date seen for a trade
+**Purpose:** Forward returns after each day a ticker's insiders filed open-market trades
 
-**Grain:** One row per silver insider row. A natural key can repeat when one
-pull contains identical rows.
+**Grain:** One row per (ticker, filing_date). Trades with the same first filing date fold into one event, so a busy filing day counts once.
 
 **Schema:**
 ```
-natural_key: STRING
 ticker: STRING
-filing_date: DATE             -- First filing date seen for the trade
+filing_date: DATE             -- First filing date seen for the trades
 entry_date: DATE              -- First trading day after the filing
-transaction_code: STRING
-trade_value: DOUBLE
+trade_count: BIGINT           -- Open-market trades in the event
+buy_value: DOUBLE             -- Value of code P trades
+sell_value: DOUBLE            -- Value of code S trades
+net_value: DOUBLE             -- buy_value - sell_value
 split_unadjusted: BOOLEAN
 return_1d: DOUBLE
 return_5d: DOUBLE
@@ -435,18 +435,19 @@ benchmark_return_20d: DOUBLE
 
 **Transformations:**
 - Enter on the first trading row after the filing date
-- Measure returns over 1, 5 and 20 trading rows
-- Use the equal-weight mean of tracked tickers as the benchmark
-- Null the return when the price row does not exist
+- Measure each return from the entry price to the price 1, 5 or 20 trading rows later
+- Measure the benchmark over the same rows: the mean of every tracked ticker's own return from the entry date
+- Null the return when the later price row does not exist
 - Null the return and benchmark when an unadjusted split falls inside the window
 
 **Tests:**
-- `not_null` on natural_key, filing_date and entry_date
-- Relationship from natural_key to `stg_insider_transactions`
+- `not_null` on ticker, filing_date and entry_date
+- Unique (ticker, filing_date)
 - Entry date is after the filing date
 - A filing date is not before the transaction date
 - An unadjusted split has no return
 - A return is present only when a later price exists
+- Each benchmark equals the cumulative equal-weight return recomputed from silver prices
 
 ### insider_macro_context
 

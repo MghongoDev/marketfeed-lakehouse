@@ -184,13 +184,21 @@ def create_sample_equibles_data(
             "2026-10-20", "2026-10-22", base + 5, 50,
         )
         corrected = dict(buy, filingDate="2026-10-09")
+        # MSFT has a second buyer who files on the same day as the first, so
+        # the return mart must fold two trades into one filing event.
+        same_day = []
+        if ticker == "MSFT":
+            same_day = [_insider_row(
+                ticker, "Fixture Second Buyer MSFT", "P",
+                "2026-10-05", "2026-10-07", base, 40,
+            )]
 
         run_a = _fixture_run_id(ticker, "2026-10-01", "2026-10-31")
         run_b = _fixture_run_id(ticker, "2026-10-01", "2026-11-15")
         pages = [
             ("equibles_insider_raw", _bronze_page(
                 ticker, "insider-transactions", "2026-10-01", "2026-10-31",
-                0, True, {"data": [buy], "meta": {"hasMore": True}},
+                0, True, {"data": [buy, *same_day], "meta": {"hasMore": True}},
                 run_a, partition.split("=")[1], first_at, 9800,
             ), f"{ticker}_{run_a}_000000.parquet"),
             ("equibles_insider_raw", _bronze_page(
@@ -200,7 +208,7 @@ def create_sample_equibles_data(
             ), f"{ticker}_{run_a}_000001.parquet"),
             ("equibles_insider_raw", _bronze_page(
                 ticker, "insider-transactions", "2026-10-01", "2026-11-15",
-                0, False, {"data": [corrected, sell], "meta": {"hasMore": False}},
+                0, False, {"data": [corrected, *same_day, sell], "meta": {"hasMore": False}},
                 run_b, partition.split("=")[1], later_at, 9798,
             ), f"{ticker}_{run_b}_000000.parquet"),
         ]

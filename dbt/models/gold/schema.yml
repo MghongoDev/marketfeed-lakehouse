@@ -97,15 +97,12 @@ models:
       trade. Returns are null when the price does not exist yet or an
       unadjusted split falls inside the window.
     columns:
-      - name: natural_key
-        description: "Insider row key from silver"
+      - name: ticker
+        description: "Stock symbol"
         tests:
           - not_null
-          - relationships:
-              to: ref('stg_insider_transactions')
-              field: natural_key
       - name: filing_date
-        description: "First filing date seen for the trade"
+        description: "First filing date seen for the trades in the event"
         tests:
           - not_null
       - name: entry_date
@@ -114,6 +111,11 @@ models:
           - not_null
       - name: split_unadjusted
         description: "True when an unadjusted split affects the return window"
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          combination_of_columns:
+            - ticker
+            - filing_date
 
   - name: insider_macro_context
     description: |
