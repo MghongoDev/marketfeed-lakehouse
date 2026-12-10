@@ -203,6 +203,12 @@ jobs:
     name: Smoke test R2 (manual only)
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    env:
+      OBJECT_STORE_ENDPOINT: ${{ secrets.OBJECT_STORE_ENDPOINT }}
+      OBJECT_STORE_BUCKET: ${{ secrets.OBJECT_STORE_BUCKET }}
+      OBJECT_STORE_ACCESS_KEY: ${{ secrets.OBJECT_STORE_ACCESS_KEY }}
+      OBJECT_STORE_SECRET_KEY: ${{ secrets.OBJECT_STORE_SECRET_KEY }}
+      OBJECT_STORE_REGION: auto
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -215,14 +221,22 @@ jobs:
       - name: Install boto3
         run: python -m pip install --upgrade pip && pip install boto3==1.35.20
 
+      - name: Check R2 credentials
+        id: r2
+        run: |
+          if [ -z "$OBJECT_STORE_ENDPOINT" ] || [ -z "$OBJECT_STORE_BUCKET" ] || [ -z "$OBJECT_STORE_ACCESS_KEY" ] || [ -z "$OBJECT_STORE_SECRET_KEY" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Skip R2 smoke when credentials are absent
+        if: steps.r2.outputs.configured == 'false'
+        run: echo "R2 credentials are not configured. Skipping the manual R2 smoke test."
+
       - name: Run the smoke test against R2
+        if: steps.r2.outputs.configured == 'true'
         run: python scripts/check_object_store.py
-        env:
-          OBJECT_STORE_ENDPOINT: ${{ secrets.OBJECT_STORE_ENDPOINT }}
-          OBJECT_STORE_BUCKET: ${{ secrets.OBJECT_STORE_BUCKET }}
-          OBJECT_STORE_ACCESS_KEY: ${{ secrets.OBJECT_STORE_ACCESS_KEY }}
-          OBJECT_STORE_SECRET_KEY: ${{ secrets.OBJECT_STORE_SECRET_KEY }}
-          OBJECT_STORE_REGION: auto
 
   compose-config:
     name: Validate the Compose stack
