@@ -168,13 +168,23 @@ Visit http://localhost:8081 to explore the interactive lineage graph and model d
 
 The Streamlit app reads Parquet exports, so it never competes with dbt for the DuckDB writer lock.
 
+### Run locally
+
 ```bash
 python scripts/export_gold_marts.py
 pip install -r dashboard/requirements.txt
 streamlit run dashboard/app.py
 ```
 
-Open http://localhost:8501. The app is local only. Equibles has not given written consent to publish prices or figures derived from them, so do not share screenshots or a public URL. Alpha Vantage and FRED marts may be published with attribution; Equibles figures need the written reply described in [the Equibles terms](docs/explanation/equibles-terms.md). The data limits are in [the Equibles limitations](docs/explanation/equibles-limitations.md).
+Open http://localhost:8501. The app is local by default.
+
+### Deploy to Vercel
+
+The dashboard runs as a Vercel container function. The build uses `dashboard/Dockerfile.vercel` and `dashboard/vercel.json`. The production URL is https://dashboard-mwandairodavid-6870.vercel.app and requires a Vercel login. The demo fixtures in `dashboard/serve` are synthetic and are not Equibles data.
+
+A Streamlit session uses a WebSocket. Vercel caps the connection at the function duration, five minutes by default. Streamlit reconnects and reruns the script, so ticker selection resets. For a session that must last longer, run the same image on a persistent container host.
+
+Equibles has not given written consent to publish prices or figures derived from them. Keep real exports out of the Vercel deployment until the reply described in [the Equibles terms](docs/explanation/equibles-terms.md) arrives. The data limits are in [the Equibles limitations](docs/explanation/equibles-limitations.md).
 
 ## Testing
 
@@ -241,7 +251,7 @@ marketfeed_lakehouse/
 ├── QUICKSTART.md             # Detailed end-to-end runbook
 ├── README.md                 # Project overview and usage
 ├── config/                   # Airflow writes airflow.cfg here on first start; git ignores it
-├── dashboard/                # Streamlit app, image and its separate requirements
+├── dashboard/                # Streamlit app, Vercel image, demo fixtures and its separate requirements
 ├── docker/airflow/           # Airflow image and runtime requirements
 ├── docker-compose.yml        # Full local stack: Airflow, Postgres, Redis, RustFS, dashboard
 ├── Makefile                  # One-command local tasks

@@ -38,9 +38,19 @@ Open http://localhost:8501.
 - Monthly insider net value with the latest FRED observation
 - The last pipeline run when the run log was exported
 
-## Keep it local
+## Deploy to Vercel
 
-Equibles has not given written consent to publish prices or figures derived
-from them. Do not share screenshots, a public URL or a screen recording until
-the reply described in [the Equibles terms](../explanation/equibles-terms.md)
-arrives. The app shows the same warning on every page.
+The dashboard builds as a Vercel container function. Vercel's Python runtime expects a WSGI or ASGI application, and `dashboard/app.py` is a Streamlit script, so the Python runtime fails before it builds.
+
+The build files are `dashboard/Dockerfile.vercel` and `dashboard/vercel.json`. The image serves Streamlit on `$PORT` and copies the synthetic fixtures from `dashboard/serve` to `/app/data/serve`.
+
+```bash
+vercel build
+vercel deploy --prebuilt
+```
+
+The production deployment is protected by Vercel Authentication. A Streamlit session runs on a WebSocket. Vercel caps the connection at the function duration, five minutes by default. Streamlit reconnects and reruns the script, so ticker selection resets. Use a persistent container host when a session must last longer.
+
+## Keep real data local
+
+Equibles has not given written consent to publish prices or figures derived from them. Do not point the Vercel deployment at real exports, and do not share screenshots or a screen recording that show them, until the reply described in [the Equibles terms](../explanation/equibles-terms.md) arrives. The deployed demo uses synthetic fixtures from `dashboard/serve`. The app shows its local-only warning on every page.

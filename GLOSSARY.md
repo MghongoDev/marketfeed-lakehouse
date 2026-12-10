@@ -29,3 +29,9 @@
 **conditional put** A `PutObject` with `If-None-Match: *`. R2 rejects the second write with HTTP 412, which makes bronze write-once.
 
 **exposure** A dbt definition of a downstream asset that reads gold models. It puts the dashboard in the lineage graph.
+
+**container runtime** The Vercel runtime that builds a Dockerfile and runs the image as a request-driven function. It is not a long-lived server.
+
+**Streamlit** A Python framework for interactive data apps. It keeps a browser session on a WebSocket.
+
+**Vercel Authentication** A deployment protection that requires a Vercel login before a URL opens.
