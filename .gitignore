@@ -26,3 +26,4 @@ api_keys.txt
 # Airflow writes this on first start, with generated secrets
 config/airflow.cfg
 dbt/.user.yml
+.vercel/
